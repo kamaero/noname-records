@@ -4,9 +4,9 @@
 
 Переменные, чьё имя оканчивается на `KEY`/`TOKEN`/`SECRET`/`PASSWORD`, помечены как секретные — для них показано только «задан ли непустой default в коде», само значение default никогда не печатается.
 
-Всего переменных: **91** (Settings: 89, прочее: 2).
+Всего переменных: **92** (Settings: 90, прочее: 2).
 
-_Сгенерировано из коммита 39db22d._
+_Сгенерировано из коммита e746d9c._
 
 ## Settings (`app/config.py`)
 
@@ -76,8 +76,9 @@ _Сгенерировано из коммита 39db22d._
 | `OPENROUTER_API_KEY` | секрет — default пуст | `app/config.py:132` |  |
 | `OPENROUTER_BASE_URL` | `'https://openrouter.ai/api/v1'` | `app/config.py:143` |  |
 | `OWNER_TELEGRAM_ID` | `''` | `app/config.py:198` |  |
+| `PERSISTENT_LOGIN` | `'false'` | `app/config.py:216` |  |
 | `PIPELINE_HOTFIX_MAX_MANUAL_ACTIONS_24H` | `'6'` | `app/config.py:168` |  |
-| `PRODUCTION` | `''` | `app/config.py:218` |  |
+| `PRODUCTION` | `''` | `app/config.py:219` |  |
 | `REDIS_URL` | `'redis://localhost:6379/0'` | `app/config.py:96` |  |
 | `ROUTERAI_API_KEY` | секрет — default пуст | `app/config.py:133` |  |
 | `ROUTERAI_BASE_URL` | `'https://routerai.ru/api/v1'` | `app/config.py:144` |  |

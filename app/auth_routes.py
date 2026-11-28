@@ -5,7 +5,7 @@ from urllib.parse import quote_plus
 from fastapi import FastAPI, Form, Request, status
 from fastapi.responses import HTMLResponse, RedirectResponse
 
-from app.auth import session_serializer
+from app.auth import set_login_cookie
 from app.config import settings
 from app.db import SessionLocal
 from app.models import TelegramAuthAccount, User, UserRole
@@ -99,16 +99,10 @@ def register_auth_routes(
             db.commit()
 
         response = RedirectResponse(url="/app/books", status_code=status.HTTP_302_FOUND)
-        response.set_cookie(
-            "session",
-            session_serializer.dumps(
-                {"uid": session_uid, "sub": session_sub, "roles": session_roles, "auth_source": "password"}
-                | {"display_name": session_display_name}
-            ),
-            httponly=True,
-            secure=settings.cookie_secure,
-            samesite="lax",
-            max_age=60 * 60 * 12,
+        set_login_cookie(
+            response,
+            {"uid": session_uid, "sub": session_sub, "roles": session_roles, "auth_source": "password"}
+            | {"display_name": session_display_name},
         )
         return response
 
@@ -202,16 +196,10 @@ def register_auth_routes(
             db.commit()
 
         response = RedirectResponse(url="/app/books", status_code=status.HTTP_302_FOUND)
-        response.set_cookie(
-            "session",
-            session_serializer.dumps(
-                {"uid": session_uid, "sub": session_sub, "roles": session_roles, "auth_source": "telegram", "access_scope": access_scope, "telegram_user_id": str(id)}
-                | {"display_name": session_display_name}
-            ),
-            httponly=True,
-            secure=settings.cookie_secure,
-            samesite="lax",
-            max_age=60 * 60 * 12,
+        set_login_cookie(
+            response,
+            {"uid": session_uid, "sub": session_sub, "roles": session_roles, "auth_source": "telegram", "access_scope": access_scope, "telegram_user_id": str(id)}
+            | {"display_name": session_display_name},
         )
         return response
 

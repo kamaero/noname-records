@@ -73,6 +73,8 @@ def _handlers(SessionLocal, *, allowed=True):
 
 @pytest.fixture()
 def store(monkeypatch):
+    # Эти тесты подают готовые роли обработчикам; живой допуск проверяют HTTP-тесты входа.
+    monkeypatch.setattr(settings, "persistent_login", False)
     monkeypatch.setattr(settings, "owner_telegram_id", "11")
     engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
     Base.metadata.create_all(engine)

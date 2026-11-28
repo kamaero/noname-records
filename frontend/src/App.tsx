@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { Navigate, Route, Routes, useLocation, useParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { apiGet } from "./api/client";
+import { ApiError, apiGet } from "./api/client";
 import { configureStudioCalendar, type StudioCalendar } from "./utils/serverTime";
 import { Button } from "./ui";
 import type { MeResponse } from "./types";
@@ -47,7 +47,14 @@ function Layout() {
     return <SkeletonScreen label="Loading profile…" lines={4} />;
   }
 
-  if (meQuery.isError || !meQuery.data?.authenticated) {
+  const unauthorized = meQuery.error instanceof ApiError && meQuery.error.status === 401;
+  if (meQuery.isError && !unauthorized && !meQuery.data?.authenticated) {
+    return <div className="ui-note ui-note--error" role="alert">
+      Could not load your profile.
+      <Button variant="secondary" onClick={() => meQuery.refetch()}>Retry</Button>
+    </div>;
+  }
+  if (unauthorized || !meQuery.data?.authenticated) {
     window.location.href = "/app/login";
     return null;
   }
