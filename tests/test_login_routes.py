@@ -50,7 +50,8 @@ def _seen_error(response) -> str:
 
 
 class TestPasswordLogin:
-    def test_a_live_account_gets_a_session(self, client):
+    def test_a_live_account_gets_a_session(self, client, monkeypatch):
+        monkeypatch.setattr(auth_routes.settings, "persistent_login", True)
         api, SessionLocal = client
         with SessionLocal() as db:
             made = create_user(db, display_name="Архип Дорохов", roles=["dictor"])
@@ -59,6 +60,7 @@ class TestPasswordLogin:
         response = api.post("/login", data={"login": made["user"]["login"], "password": made["password"]})
 
         assert response.status_code == 302
+        assert "Max-Age=34560000" in response.headers["set-cookie"]
         assert "session" in response.cookies
 
     def test_a_switched_off_account_is_turned_away_even_with_the_right_password(self, client):
@@ -143,7 +145,8 @@ class TestTelegramLogin:
 
         assert "session" not in response.cookies
 
-    def test_a_first_visit_creates_the_account_and_links_it(self, client):
+    def test_a_first_visit_creates_the_account_and_links_it(self, client, monkeypatch):
+        monkeypatch.setattr(auth_routes.settings, "persistent_login", True)
         api, SessionLocal = client
         with SessionLocal() as db:
             self._whitelist(db, "777", role="dictor", name="Новый Диктор")
@@ -152,6 +155,7 @@ class TestTelegramLogin:
 
         assert response.status_code == 302
         with SessionLocal() as db:
+            assert "Max-Age=34560000" in response.headers["set-cookie"]
             user = db.query(User).filter(User.login == "tg_777").first()
             assert user is not None
             assert db.query(TelegramAuthAccount).first().user_id == user.id

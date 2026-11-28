@@ -6,17 +6,19 @@
 `requests.get`, если кто-то забудет подменить).
 """
 from datetime import datetime, timedelta
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.pool import StaticPool
 
+from app import auth
 from app.auth import session_serializer
 from app.config import settings
 from app.db import Base, SessionLocal, engine as app_engine
 from app.main import app
-from app.models import User
+from app.models import TelegramAuthAccount, User, UserRole
 from app.services import onboarding, user_admin
 from app.time_utils import utcnow_naive
 
@@ -53,9 +55,12 @@ def _inline(job):
     job()
 
 
-def _make_user(display_name: str = "Диктор Новый") -> str:
+def _make_user(display_name: str = "Диктор Новый", *, role="dictor", telegram_id="") -> str:
     with SessionLocal() as db:
-        made = user_admin.create_user(db, display_name=display_name, roles=["dictor"])
+        made = user_admin.create_user(db, display_name=display_name, roles=[role])
+        if telegram_id:
+            db.add(TelegramAuthAccount(telegram_user_id=telegram_id, user_id=made["user"]["id"],
+                                       role=role, is_active="true"))
         db.commit()
         return made["user"]["id"]
 
@@ -291,7 +296,7 @@ class TestApiMe:
 
     def test_a_telegram_non_dictor_never_asks_telegram(self, monkeypatch):
         """Владелец чаще всех входит через Telegram — окно не его, и цена его /api/me не его."""
-        uid = _make_user()
+        uid = _make_user(telegram_id="777", role="admin")
         monkeypatch.setattr(settings, "telegram_bot_token", "test-token")
         calls = []
 
@@ -321,7 +326,7 @@ class TestApiMe:
         assert client.get("/api/me").json()["show_onboarding"] is False
 
     def test_telegram_dictor_gets_the_bot_reachable_field(self, monkeypatch):
-        uid = _make_user()
+        uid = _make_user(telegram_id="777")
         monkeypatch.setattr(settings, "telegram_bot_token", "test-token")
         monkeypatch.setattr(
             "app.services.bot_reach.requests.get",
@@ -340,7 +345,7 @@ class TestApiMe:
         assert body["show_onboarding"] is True
 
     def test_telegram_dictor_unreachable_a_day_after_the_first_show_is_reminded(self, monkeypatch):
-        uid = _make_user()
+        uid = _make_user(telegram_id="777")
         monkeypatch.setattr(settings, "telegram_bot_token", "test-token")
         monkeypatch.setattr(
             "app.services.bot_reach.requests.get",
@@ -362,7 +367,7 @@ class TestApiMe:
         assert body["show_onboarding"] is True
 
     def test_telegram_dictor_with_a_working_bot_is_not_nagged_twice(self, monkeypatch):
-        uid = _make_user()
+        uid = _make_user(telegram_id="777")
         monkeypatch.setattr(settings, "telegram_bot_token", "test-token")
         monkeypatch.setattr(
             "app.services.bot_reach.requests.get",
@@ -393,7 +398,7 @@ class TestApiMeBotReach:
         assert client.get("/api/me/bot-reach").json() == {"ok": True, "bot_reachable": None}
 
     def test_the_retry_button_asks_fresh_not_cached(self, monkeypatch):
-        uid = _make_user()
+        uid = _make_user(telegram_id="777")
         monkeypatch.setattr(settings, "telegram_bot_token", "test-token")
         calls = []
 
@@ -412,3 +417,50 @@ class TestApiMeBotReach:
         # первый запрос кладёт ответ в кэш на 5 минут, второй (`fresh=True`) его обходит —
         # значит настоящих обращений к Telegram должно быть два, а не одно
         assert len(calls) == 2
+
+
+@pytest.mark.parametrize("source", ["password", "telegram"])
+def test_remembered_login_survives_a_break_and_uses_current_access(monkeypatch, source):
+    monkeypatch.setattr(settings, "persistent_login", True)
+    uid = _make_user()
+    with SessionLocal() as db:
+        db.add(TelegramAuthAccount(telegram_user_id="123", user_id=uid, is_active="true", role="dictor"))
+        db.commit()
+    legacy = _cookie(uid, ["admin"], auth_source=source, telegram_user_id="123")
+    client = TestClient(app, base_url="https://testserver", follow_redirects=False)
+    assert client.get("/api/dictors", headers={"cookie": f"session={legacy}"}).status_code == 403
+    migrated = client.get("/api/me", headers={"cookie": f"session={legacy}"})
+    assert migrated.status_code == 200
+    assert migrated.json()["roles"] == ["dictor"]
+    assert "Max-Age=34560000" in migrated.headers["set-cookie"]
+    assert "HttpOnly" in migrated.headers["set-cookie"]
+    with SessionLocal() as db:
+        db.query(UserRole).filter_by(user_id=uid).one().role = "author"
+        db.commit()
+    issued = auth.time.time()
+    monkeypatch.setattr(auth, "time", SimpleNamespace(time=lambda: issued + 300 * 86400))
+    visit = client.get("/api/me")
+    assert visit.json()["roles"] == ["author"]
+    monkeypatch.setattr(auth, "time", SimpleNamespace(time=lambda: issued + 450 * 86400))
+    assert client.get("/api/me").status_code == 200
+    with SessionLocal() as db:
+        if source == "telegram":
+            db.query(TelegramAuthAccount).filter_by(telegram_user_id="123").one().is_active = "false"
+        else:
+            db.get(User, uid).is_active = "false"
+        db.commit()
+    assert client.get("/api/me").status_code == 401
+    revoked = client.get("/api/me", headers={"cookie": f"session={legacy}"})
+    assert revoked.status_code == 401
+    assert "set-cookie" not in revoked.headers
+
+
+def test_logout_removes_remembered_login(monkeypatch):
+    monkeypatch.setattr(settings, "persistent_login", True)
+    client = TestClient(app, base_url="https://testserver", follow_redirects=False)
+    legacy = _cookie(_make_user(), ["dictor"], auth_source="password")
+    assert client.get("/api/me", headers={"cookie": f"session={legacy}"}).status_code == 200
+    assert client.cookies.get("session")
+    assert client.post("/logout").status_code == 302
+    assert client.cookies.get("session") is None
+    assert client.get("/api/me").status_code == 401

@@ -2,14 +2,49 @@ import hashlib
 import hmac
 import time
 
-from fastapi import Request
+from fastapi import Request, Response
 from itsdangerous import BadSignature, URLSafeSerializer
 
 from app.config import settings
 from app.constants import DICTOR_ROLES
-from app.models import UserRole
+from app.db import SessionLocal
+from app.models import TelegramAuthAccount, User, UserRole
+from app.services.login_identity import account_can_sign_in
 
 session_serializer = URLSafeSerializer(settings.secret_key, salt="session")
+
+
+# Браузеры ограничивают срок одной cookie. При открытии сайта отсчёт начинается заново.
+PERSISTENT_SESSION_SECONDS = 400 * 24 * 60 * 60
+
+
+def set_login_cookie(response: Response, payload: dict) -> None:
+    max_age = 12 * 60 * 60
+    if settings.persistent_login:
+        # В долгой сессии храним только личность. Роли и допуск могли измениться за время перерыва.
+        payload = {key: payload[key] for key in ("uid", "auth_source", "telegram_user_id") if key in payload}
+        payload["remembered_at"] = int(time.time())
+        max_age = PERSISTENT_SESSION_SECONDS
+    response.set_cookie("session", session_serializer.dumps(payload), max_age=max_age,
+                        httponly=True, secure=settings.cookie_secure, samesite="lax")
+
+
+def _current_login(db, identity: dict) -> dict:
+    user = db.get(User, identity["uid"])
+    if not account_can_sign_in(user):
+        return {}
+    roles = sorted(get_user_roles(db, user.id))
+    payload = dict(identity, sub=user.login, display_name=user.display_name or user.login, roles=roles)
+    if identity["auth_source"] == "telegram":
+        account = db.query(TelegramAuthAccount).filter_by(
+            telegram_user_id=identity.get("telegram_user_id"), user_id=user.id, is_active="true",
+        ).first()
+        if account is None:
+            return {}
+        payload["access_scope"] = account.access_scope or "full"
+    elif identity["auth_source"] != "password" or not roles:
+        return {}
+    return payload
 
 
 def session_payload(request: Request) -> dict:
@@ -27,6 +62,16 @@ def session_payload(request: Request) -> dict:
     # в «одном месте» действует только сессия этого запуска
     if one_seat() and payload.get("seat") != seat_fingerprint():
         return {}
+    if "remembered_at" in payload:
+        if not settings.persistent_login or time.time() - payload["remembered_at"] > PERSISTENT_SESSION_SECONDS:
+            return {}
+    if settings.persistent_login and payload.get("auth_source") in {"password", "telegram"}:
+        # Права проверяются и для прежней 12-часовой cookie, ещё до первого продления.
+        # Одна проверка допуска на запрос: обработчик и его помощники читают ту же сессию.
+        if not hasattr(request.state, "current_login"):
+            with SessionLocal() as db:
+                request.state.current_login = _current_login(db, payload)
+        return request.state.current_login
     return payload
 
 

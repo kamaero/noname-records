@@ -2,13 +2,14 @@ from __future__ import annotations
 
 from typing import Any, Callable
 
-from fastapi import Request, status
+from fastapi import Request, Response, status
 from fastapi.responses import JSONResponse, PlainTextResponse
 
 # A leaf service: models and the password context, no settings, no app imports. Taking
 # it directly keeps the account operations out of the handler-factory dependency chain,
 # where every new name has to be declared at four levels before it arrives here.
 from app.seat import one_seat
+from app.auth import set_login_cookie
 from app.services import onboarding, user_admin
 from app.services.access_control import can_manage_users
 from app.time_utils import utcnow_naive
@@ -74,7 +75,7 @@ def build_frontend_core_handlers(deps: dict[str, Any]) -> dict[str, Callable[...
             return None
         return onboarding.bot_reachable(telegram_user_id, fresh=fresh)
 
-    def api_me(request: Request):
+    def api_me(request: Request, response: Response = None):
         payload = session_payload(request)
         if not is_authenticated(request):
             return JSONResponse(
@@ -100,6 +101,10 @@ def build_frontend_core_handlers(deps: dict[str, Any]) -> dict[str, Callable[...
         with session_local() as db:
             user = db.query(user_model).filter(user_model.id == uid).first()
             manages_users = can_manage_users(db, request)
+        if response is not None and settings.persistent_login and auth_source in {"password", "telegram"}:
+            # Первая загрузка профиля переводит действующую старую cookie на долгий срок.
+            set_login_cookie(response, payload)
+            response.headers["Cache-Control"] = "no-store"
         shown_at = user.onboarding_shown_at if user is not None else None
         # Достижимость бота нужна только дикторам — окно есть только у них. Не-диктору
         # (в том числе владельцу, который чаще всех входит через Telegram) это стоило бы

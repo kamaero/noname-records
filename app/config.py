@@ -213,6 +213,7 @@ class Settings:
     # Окно свежести Telegram login (auth_date). Это окно рукопожатия входа, а не
     # срок жизни сессии. 24ч было слишком большим окном для replay.
     telegram_auth_max_age_seconds: int = int(os.getenv("TELEGRAM_AUTH_MAX_AGE_SECONDS", "3600"))
+    persistent_login: bool = os.getenv("PERSISTENT_LOGIN", "false").lower() in {"1", "true", "yes", "on"}
 
     def __post_init__(self) -> None:
         is_production = os.getenv("PRODUCTION", "").lower() in {"1", "true", "yes", "on"}
