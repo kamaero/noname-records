@@ -12,7 +12,7 @@
  */
 import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, apiGet, apiPostJson, describeApiError } from "../api/client";
 import { useToast } from "../components/ToastProvider";
 import { Button, DataTable, EmptyState, LinkButton, PageHeader, type Column } from "../ui";
@@ -99,7 +99,6 @@ export function AsrCoveragePage() {
     queryKey: ["v2", "book-recording", bookId],
     queryFn: () => apiGet<BookRecordingResponse>(`/api/v2/books/${encodeURIComponent(bookId)}/recording`),
     enabled: Boolean(bookId),
-    placeholderData: keepPreviousData,
     staleTime: 30_000,
     // Долгие проверки и эмбиент обновляются сами: очередь не должна застывать до перезагрузки страницы.
     refetchInterval: (query) =>
@@ -174,16 +173,32 @@ export function AsrCoveragePage() {
      книгу не закрывает — это решение владельца, с письмами и закрытием сроков. */
   const release = useMutation({
     mutationFn: (chapter: BookRecordingChapter) =>
-      apiPostJson<{ ok: boolean; all_released: boolean; voiced: boolean }>(
+      apiPostJson<{ book_id: string; chapter_id: string; released_at: string; chapters_released: number; all_released: boolean; voiced: boolean }>(
         `/api/v2/chapters/${encodeURIComponent(chapter.chapter_id)}/released`,
         { released: !chapter.released_at },
       ),
     onSuccess: async (result) => {
+      const key = ["v2", "book-recording", result.book_id];
+      // Ответ старого запроса покрытия может прийти уже после подтверждения сдачи.
+      const roleKey = ["v2", "role-progress", result.book_id];
       await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ["v2", "book-recording", bookId] }),
-        queryClient.invalidateQueries({ queryKey: ["v2", "role-progress", bookId] }),
+        queryClient.cancelQueries({ queryKey: key }),
+        queryClient.cancelQueries({ queryKey: roleKey }),
       ]);
-      if (result.all_released && !result.voiced && window.confirm("All chapters are delivered. Mark the book as recorded?")) {
+      queryClient.setQueriesData<BookRecordingResponse>({ queryKey: key }, (data) =>
+        data && { ...data, chapters: data.chapters.map((row) => row.chapter_id === result.chapter_id
+          ? { ...row, released_at: result.released_at } : row) });
+      // Карточка книги могла начать первое чтение, пока сохранялась отметка.
+      void queryClient.refetchQueries({ queryKey: key, type: "active",
+        predicate: (query) => query.state.data === undefined });
+      if (queryClient.getQueryData(roleKey)) {
+        queryClient.setQueryData<typeof roleProgress.data>(roleKey, (data) => data && {
+          ...data, summary: { ...data.summary, chapters_released: result.chapters_released },
+        });
+      } else {
+        void queryClient.invalidateQueries({ queryKey: roleKey });
+      }
+      if (result.book_id === bookId && result.all_released && !result.voiced && window.confirm("All chapters are delivered. Mark the book as recorded?")) {
         try {
           await apiPostJson(`/api/v2/books/${encodeURIComponent(bookId)}/voiced`, { voiced: true });
           await queryClient.invalidateQueries({ queryKey: ["books"] });
@@ -503,7 +518,7 @@ export function AsrCoveragePage() {
             : row.assembly.reason === "nas_not_configured" ? "NAS mirroring is not configured"
             : row.assembly.state === "unknown" ? "No verified chapter archive"
             : "Chapter has not been assembled"}
-        >{row.assembly.state === "unknown" ? "—" : row.assembly.assembled ? "Yes" : "No"}</span>,
+        >{row.assembly.state === "unknown" ? "—" : row.assembly.state === "outdated" ? "Yes · outdated" : row.assembly.assembled ? "Yes" : "No"}</span>,
       },
       {
         key: "get",
@@ -521,7 +536,7 @@ export function AsrCoveragePage() {
               onClick={stopRow(() => release.mutate(row))}
               title={row.released_at ? "Remove delivered mark" : "Chapter mixed, reviewed and published"}
             >
-              {row.released_at ? "Remove mark" : "Chapter delivered"}
+              {release.isPending && release.variables?.chapter_id === row.chapter_id ? "Saving…" : row.released_at ? "Remove mark" : "Chapter delivered"}
             </button>
           ) : null}
           {row.recorded_roles && canDownload ? (
@@ -581,9 +596,8 @@ export function AsrCoveragePage() {
     [openChapters, openNasChapters, bookId, canDeleteTakes, canDownload, verify],
   );
 
-  /* Готовность ролей и скачивание не доказывают сборку: нужен подтверждённый
-     архив текущей версии. Устаревший проект не увеличивает прогресс книги. */
-  const assembled = chapters.filter((chapter) => chapter.assembly.assembled).length;
+  // Сохранённый архив учитывается и после изменения сценария.
+  const assembled = chapters.filter((chapter) => chapter.assembly.assembled || chapter.assembly.state === "outdated").length;
   const bookPercent = chapters.length ? Math.round((assembled / chapters.length) * 100) : 0;
 
   const summary = roleProgress.data?.summary;
