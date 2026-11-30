@@ -102,7 +102,7 @@ def test_endpoints_work_for_admin(monkeypatch, factory):
     out = lifecycle_api.api_v2_chapter_released("ch1", SimpleNamespace(), {"released": True})
     assert out["ok"] and out["released_at"] and out["all_released"] is False and out["voiced"] is False
     out = lifecycle_api.api_v2_chapter_released("ch2", SimpleNamespace(), {"released": True})
-    assert out["all_released"] is True
+    assert out["all_released"] is True and out["chapters_released"] == 2
     assert lifecycle_api.api_v2_chapter_released("zz", SimpleNamespace(), {"released": True}).status_code == 404
     voiced = lifecycle_api.api_v2_book_voiced("b1", SimpleNamespace(), {"voiced": True})
     assert voiced["ok"] and voiced["voiced_at"]

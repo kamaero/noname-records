@@ -57,12 +57,12 @@ def assembly_status(chapter, *, configured: bool) -> dict:
     """Отметка скачивания или готовность ролей не доказывают создание архива."""
     if not configured and not getattr(chapter, "session_key", ""):
         state, reason = "unknown", "nas_not_configured"
-    elif chapter.session_outdated_at:
-        state, reason = "outdated", "chapter_changed"
     elif not chapter.session_archived_at:
         state, reason = "missing", "not_assembled"
     elif not str(chapter.session_sha256 or "").strip():
         state, reason = "unknown", "archive_not_verified"
+    elif chapter.session_outdated_at:
+        state, reason = "outdated", "chapter_changed"
     else:
         state, reason = "current", ""
     return {"assembled": state == "current", "state": state,

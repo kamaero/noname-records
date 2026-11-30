@@ -38,7 +38,7 @@ def api_v2_chapter_released(chapter_id: str, request: Request, body: dict = Body
         payload = {
             "ok": True, "chapter_id": chapter.id, "released_at": iso_utc(chapter.released_at) or "",
             "book_id": chapter.book_id,
-            "all_released": book_lifecycle.all_published_released(db, chapter.book_id),
+            **book_lifecycle.release_summary(db, chapter.book_id),
             "voiced": book_lifecycle.is_voiced(book),
         }
         db.commit()

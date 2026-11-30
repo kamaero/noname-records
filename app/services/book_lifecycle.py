@@ -7,6 +7,8 @@ from __future__ import annotations
 
 from datetime import datetime
 
+from sqlalchemy import func
+
 from app.models import RoleDeadline, ScriptBook, ScriptChapter
 from app.services import role_deadlines
 from app.services.studio_settings import studio_settings
@@ -22,12 +24,20 @@ def mark_released(db, chapter_id: str, *, released: bool, now: datetime | None =
     return chapter
 
 
+def release_summary(db, book_id: str) -> dict:
+    """Счётчик в таблице охватывает всю книгу, а предложение закрыть её — опубликованные главы."""
+    published = ScriptChapter.status == "published"
+    released, published_total, published_released = db.query(
+        func.count(ScriptChapter.released_at),
+        func.count().filter(published),
+        func.count(ScriptChapter.released_at).filter(published),
+    ).filter(ScriptChapter.book_id == book_id).one()
+    return {"chapters_released": released,
+            "all_released": bool(published_total) and published_total == published_released}
+
+
 def all_published_released(db, book_id: str) -> bool:
-    """Можно предлагать «Озвучена»: опубликованные главы есть, и все сданы. Неопубликованные
-    не в счёт — их ещё не размечали для записи, сдавать нечего."""
-    rows = db.query(ScriptChapter.released_at).filter(
-        ScriptChapter.book_id == book_id, ScriptChapter.status == "published").all()
-    return bool(rows) and all(released_at is not None for (released_at,) in rows)
+    return release_summary(db, book_id)["all_released"]
 
 
 def is_voiced(book) -> bool:
