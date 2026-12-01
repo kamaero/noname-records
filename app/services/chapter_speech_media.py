@@ -16,6 +16,7 @@ from app.models import ScriptChapter
 from app.services import audio_storage
 from app.services.chapter_speech_snapshot import build_snapshot
 from app.services.chapter_speech_tables import reports
+from app.services.chapter_speech_scope import exclusion_reason, require_eligible
 
 
 def _parts(name):
@@ -70,6 +71,8 @@ def register_assembly(db, chapter_id, key, location, xml, file_mapping, *, refer
     from app.services.chapter_speech_runs import mode, register
     if mode() not in {"pilot", "local"}:
         return None
+    if exclusion_reason(db, chapter_id, publication={"key": key, "location": location}):
+        return None
     chapter = db.get(ScriptChapter, chapter_id)
     if chapter is None:
         raise ValueError("chapter_missing")
@@ -97,6 +100,7 @@ def prepare_current(sessions, chapter_id):
     """Ручной пилот использует сохранённую SESX и текущий явно помеченный эталон."""
     from app.services.chapter_delivery import _script_layout
     with sessions.begin() as db:
+        require_eligible(db, chapter_id)
         chapter = db.get(ScriptChapter, chapter_id)
         if chapter is None or not chapter.session_key:
             raise ValueError("saved_revision_missing")
@@ -139,6 +143,8 @@ def prepare_current(sessions, chapter_id):
 
 
 def prepare_saved(sessions, chapter_id, export_id):
+    with sessions() as db:
+        require_eligible(db, chapter_id)
     if export_id == "current":
         return prepare_current(sessions, chapter_id)
     with sessions.begin() as db:
@@ -192,6 +198,8 @@ def cut(source, target, left, right):
 
 
 def list_exports(db, chapter_id):
+    if exclusion_reason(db, chapter_id):
+        return []
     rows = db.execute(select(reports.c.id, reports.c.label, reports.c.created_at).where(
         reports.c.chapter_id == chapter_id).order_by(reports.c.created_at.desc())).all()
     result = [{"id": row.id, "label": f"{row.label} · {row.created_at:%Y-%m-%d %H:%M}"} for row in rows]
@@ -199,3 +207,43 @@ def list_exports(db, chapter_id):
     if chapter is not None and chapter.session_key:
         result.insert(0, {"id": "current", "label": "Current saved project · " + _parts(chapter.session_key)[-1]})
     return result
+
+
+def verify_saved_revision(sessions, chapter_id, export_id, snapshot):
+    """Кэш речи не разрешает работу по заменённому или исчезнувшему проекту."""
+    from app.services.chapter_speech_scope import _saved_session
+    publication = snapshot.get("publication") or {}
+    if not _saved_session(publication):
+        raise ValueError("revision_unavailable")
+    key = publication["key"]
+    name = publication.get("session_name") or _parts(key)[-1]
+    if name != _parts(key)[-1]:
+        raise ValueError("revision_unavailable")
+    expected = publication.get("files", {}).get(name)
+    if not isinstance(expected, dict) or expected.get("sha256") != snapshot.get("session_sha256"):
+        raise ValueError("revision_unavailable")
+    with _member(publication["location"], key, name) as source:
+        actual = _receipt(source)
+    if any(actual[field] != expected.get(field) for field in ("identity", "size", "sha256")):
+        raise ValueError("revision_unavailable")
+
+
+def verify_latest_session(sessions, chapter_id, *, required=True):
+    """Исчезнувшая последняя ревизия не разрешает молча проверять предыдущую.
+
+    Отдельный платный воркер проверяет реестр при любом режиме процесса;
+    pilot/local требуют регистрацию даже у исторического рабочего проекта.
+    """
+    import sqlalchemy as sa
+    with sessions() as db:
+        if not sa.inspect(db.connection()).has_table(reports.name):
+            if required:
+                raise ValueError("revision_missing")
+            return
+        row=db.execute(select(reports.c.id,reports.c.snapshot).where(reports.c.chapter_id==chapter_id)
+                       .order_by(reports.c.created_at.desc(),reports.c.id.desc()).limit(1)).first()
+    if row is None:
+        if required:
+            raise ValueError("revision_missing")
+        return
+    verify_saved_revision(sessions,chapter_id,row.id,json.loads(row.snapshot))

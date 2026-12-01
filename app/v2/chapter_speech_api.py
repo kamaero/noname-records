@@ -21,6 +21,7 @@ from app.services import chapter_speech_media as media, chapter_speech_runs as r
 from app.services.chapter_speech_report import get_row, markers, view
 from app.services.chapter_speech_snapshot import remap_snapshot
 from app.services.chapter_speech_tables import reports, decisions
+from app.services.chapter_speech_scope import exclusion_reason, ScopeExcluded
 from app.time_utils import utcnow_naive
 
 router = APIRouter(prefix="/api/v2/chapters/{chapter_id}/speech-reports")
@@ -63,11 +64,12 @@ def index(request: Request, response: Response, chapter_id: str):
     with SessionLocal() as db:
         _owner(request, db)
         ready = sa.inspect(db.connection()).has_table(reports.name)
-        enabled = ready and runs.mode() in ("pilot", "local")
+        scope_reason = exclusion_reason(db, chapter_id)
+        enabled = ready and runs.mode() in ("pilot", "local") and not scope_reason
         history = db.execute(sa.select(reports.c.id, reports.c.label, reports.c.status,
             reports.c.reason, reports.c.created_at).where(reports.c.chapter_id == chapter_id)
             .order_by(reports.c.created_at.desc())).mappings().all() if ready else []
-        return dict(enabled=enabled, reports=history, exports=media.list_exports(db, chapter_id) if enabled else [])
+        return dict(enabled=enabled, scope_reason=scope_reason, reports=history, exports=media.list_exports(db, chapter_id) if enabled else [])
 
 
 @router.post("", status_code=202)
@@ -77,6 +79,9 @@ def start(request: Request, chapter_id: str, body: Start):
         _owner(request, db)
         if runs.mode() not in ("pilot","local") or not sa.inspect(db.connection()).has_table(reports.name):
             raise HTTPException(503, "speech_disabled")
+        reason = exclusion_reason(db, chapter_id)
+        if reason:
+            raise HTTPException(409, reason)
         existing = get_row(db, chapter_id, report_id)
     if existing is None:
         try:
@@ -86,7 +91,10 @@ def start(request: Request, chapter_id: str, body: Start):
     with SessionLocal.begin() as db:
         _owner(request, db)
         _row(db, chapter_id, report_id)
-        runs.queue_report(db, chapter_id, report_id)
+        try:
+            runs.queue_report(db, chapter_id, report_id)
+        except ScopeExcluded as exc:
+            raise HTTPException(409, exc.reason) from exc
     # Постановку в RQ забирает постоянный диспетчер, в том числе после потери HTTP-ответа.
     return {"id": report_id}
 

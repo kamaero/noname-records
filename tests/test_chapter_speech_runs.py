@@ -8,6 +8,10 @@ import sqlalchemy as sa
 from sqlalchemy.orm import sessionmaker
 
 from app.services import chapter_speech_runs as runs
+from app.db import Base
+from app.models import ScriptBook, ScriptChapter
+from app.config import settings
+from app.services.chapter_speech_scope import ScopeExcluded
 from app.services.chapter_speech_tables import cache, checks, decisions, reports
 
 
@@ -15,7 +19,15 @@ from app.services.chapter_speech_tables import cache, checks, decisions, reports
 def pilot(tmp_path, monkeypatch):
     monkeypatch.setenv("CHAPTER_SPEECH_MODE", "pilot")
     sessions = sessionmaker(sa.create_engine("sqlite:///" + str(tmp_path / "pilot.db")))
+    Base.metadata.create_all(sessions.kw["bind"])
+    root=tmp_path / "audio"
+    root.mkdir()
+    (root / "session.sesx").write_text('<sesx><session sampleRate="48000"/></sesx>')
+    monkeypatch.setattr(settings,"audio_storage_path",str(root))
     with sessions.begin() as db:
+        db.add(ScriptBook(id="book",title="Test",source_filename="test.txt",source_format="txt"))
+        db.add(ScriptChapter(id="chapter",book_id="book",chapter_index=1,chapter_title="Test",
+                             session_key="session.sesx",session_location="local"))
         for table in (reports, checks, cache, decisions):
             table.create(db.connection())
     src = tmp_path / "source.wav"
@@ -32,7 +44,7 @@ def pilot(tmp_path, monkeypatch):
         shutil.copyfile(src, target)
         return digest
 
-    return sessions, snapshot, dict(sessions=sessions, signature="fixture", copy_member=copy, notify=False)
+    return sessions, snapshot, dict(sessions=sessions, signature="fixture", copy_member=copy, notify=False, verify_revision=lambda *a:None)
 
 
 def state(sessions):
@@ -95,7 +107,8 @@ def test_seam_uncertainty_remains_partial_and_retryable(pilot):
     assert state(sessions) == ("partial","")
     with sessions.begin() as db:
         assert db.scalar(sa.select(checks.c.reason)) == "stt_seam_uncertain"
-        assert not runs.queue_report(db,"other-chapter","revision")
+        with pytest.raises(ScopeExcluded,match="chapter_not_found"):
+            runs.queue_report(db,"other-chapter","revision")
         assert runs.queue_report(db,"chapter","revision")
         assert db.scalar(sa.select(checks.c.reason)) is None
 
@@ -110,7 +123,8 @@ def test_duplicate_job_cannot_claim_active_worker(pilot):
 
 
 def test_local_automatic_event_skips_paid_narrator_path(monkeypatch):
-    from app.services.asr_audit_lifecycle import enqueue_audit
+    from app.services.asr_audit_lifecycle import enqueue_audit, settings
+    monkeypatch.setattr(settings,"asr_audit_enabled",True)
     monkeypatch.setenv("CHAPTER_SPEECH_MODE","local")
     assert enqueue_audit("chapter", session_factory=lambda: pytest.fail("paid path reached")) is None
 

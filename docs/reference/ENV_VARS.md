@@ -6,7 +6,7 @@
 
 Всего переменных: **108** (Settings: 90, прочее: 18).
 
-_Сгенерировано из коммита 7fc98ac._
+_Сгенерировано из коммита a0a9ca4._
 
 ## Settings (`app/config.py`)
 
@@ -109,7 +109,7 @@ _Сгенерировано из коммита 7fc98ac._
 |---|---|---|---|
 | `CHAPTER_SPEECH_GIGAAM_DEVICE` | `"cuda"` | `scripts/chapter_speech_gigaam.py:143` |  |
 | `CHAPTER_SPEECH_GIGAAM_MODEL` | `""` | `scripts/chapter_speech_gigaam.py:135` |  |
-| `CHAPTER_SPEECH_MODE` | `"off"` | `app/services/chapter_speech_runs.py:26` |  |
+| `CHAPTER_SPEECH_MODE` | `"off"` | `app/services/chapter_speech_runs.py:27` |  |
 | `CHAPTER_SPEECH_PRIMARY_API_KEY` | секрет — default пуст | `scripts/chapter_speech_gigaam.py:179` |  |
 | `CHAPTER_SPEECH_PRIMARY_MODEL` | `"whisper-1"` | `scripts/chapter_speech_gigaam.py:185` |  |
 | `CHAPTER_SPEECH_PRIMARY_URL` | `""` | `scripts/chapter_speech_gigaam.py:174` |  |

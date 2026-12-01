@@ -23,7 +23,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 from app.db import Base
-from app.models import BackgroundRun
+from app.models import BackgroundRun, ScriptBook, ScriptChapter
 from app.services import asr_audit_lifecycle as lifecycle
 from app.time_utils import utcnow_naive
 
@@ -65,6 +65,11 @@ def test_language_change_after_queue_prevents_audit_payment(factory, queue, monk
 
 @pytest.fixture()
 def factory(tmp_path, monkeypatch):
+    from app.config import settings
+    root=tmp_path / "audio"
+    root.mkdir()
+    (root / "session.sesx").write_text('<sesx><session sampleRate="48000"/></sesx>')
+    monkeypatch.setattr(settings,"audio_storage_path",str(root))
     engine = create_engine(f"sqlite:///{tmp_path / 'audit.db'}", connect_args={"timeout": 15})
     Base.metadata.create_all(engine)
     factory = sessionmaker(bind=engine)
@@ -78,7 +83,13 @@ def factory(tmp_path, monkeypatch):
 
 
 @pytest.fixture()
-def queue(monkeypatch):
+def queue(monkeypatch,request):
+    if "factory" in request.fixturenames:
+        factory=request.getfixturevalue("factory")
+        with factory.begin() as db:
+            db.add(ScriptBook(id="scope-book",title="Scope",source_filename="scope.txt",source_format="txt"))
+            db.add(ScriptChapter(id="chapter",book_id="scope-book",chapter_index=1,chapter_title="Scope",
+                                 session_key="session.sesx",session_location="local"))
     calls = []
 
     def enqueue(*args, **kwargs):
@@ -138,7 +149,7 @@ def test_other_role_changes_do_not_pay_but_narrator_fix_does(factory, queue, mon
     assert len(queue) == 2
 
 
-def test_queue_ambiguous_failure_keeps_reservation(factory, monkeypatch):
+def test_queue_ambiguous_failure_keeps_reservation(factory, queue, monkeypatch):
     def fail(*args, **kwargs):
         raise TimeoutError("Redis response lost")
 
@@ -548,6 +559,9 @@ def test_optional_only_project_can_archive_without_reserving_paid_audit(complete
     monkeypatch.setattr(lifecycle.settings, "asr_audit_enabled", True)
     monkeypatch.setattr(lifecycle, "SessionLocal", sessionmaker(bind=db.bind))
 
+    # Проверяем старый путь архивации на NAS, а не рабочую сборку по session_key.
+    db.get(ScriptChapter,chapter_id).session_key=""
+    db.commit()
     assert asr_audit.narrator_lines(db, chapter_id)["required"] == []
     assert lifecycle._assembly_addresses_complete(db, chapter_id)
     result = chapter_delivery.archive_chapter_session(db, chapter_id)
@@ -562,7 +576,7 @@ def test_optional_only_project_can_archive_without_reserving_paid_audit(complete
 
 
 
-def test_single_seat_queue_runs_the_audit_once(factory, monkeypatch):
+def test_single_seat_queue_runs_the_audit_once(factory, queue, monkeypatch):
     from app.services import asr_audit
     from app.workers.local_queue import LocalQueue
     import app.worker_tasks as tasks
@@ -763,3 +777,82 @@ def test_worker_rejects_unexpected_resume_argument_for_fresh_job(factory, queue,
         assert run.status == "skipped"
         assert metadata["payment_state"] == "not_started"
         assert metadata["skip_reason"] == "resume_job_mismatch"
+
+
+@pytest.mark.parametrize("force",[False,True])
+def test_released_chapter_blocks_automatic_and_manual_paid_queue(factory,queue,force):
+    with factory.begin() as db:
+        db.get(ScriptChapter,"chapter").released_at=utcnow_naive()
+    assert lifecycle.enqueue_audit("chapter",force=force,initiator_id="owner" if force else "") is None
+    assert queue == []
+
+
+def test_released_queued_paid_run_stops_silently_without_payment(factory,queue,monkeypatch):
+    from app import worker_tasks
+    from app.services import asr_audit
+    assert lifecycle.enqueue_audit("chapter")
+    with factory.begin() as db:
+        db.get(ScriptChapter,"chapter").released_at=utcnow_naive()
+    monkeypatch.setattr(worker_tasks,"SessionLocal",factory)
+    monkeypatch.setattr(worker_tasks,"_manual_chapter_result",lambda *a,**kw:pytest.fail("notice after release"))
+    monkeypatch.setattr(asr_audit,"run_asr_audit",lambda *a,**kw:pytest.fail("paid work after release"))
+    worker_tasks.perform_asr_audit_task(**queue[0])
+    with factory() as db:
+        run=db.query(BackgroundRun).one()
+        assert run.status == "skipped" and json.loads(run.meta_json)["payment_state"] == "not_started"
+
+
+@pytest.mark.parametrize("force",[False,True])
+def test_missing_physical_sesx_blocks_paid_queue_despite_intact_wav(factory,queue,force):
+    from pathlib import Path
+    root=Path(lifecycle.settings.audio_storage_path)
+    source=root / "intact.wav"
+    source.write_bytes(b"unchanged source audio")
+    with factory.begin() as db:
+        chapter=db.get(ScriptChapter,"chapter")
+        chapter.audit_assembly_fingerprint="saved-assembly"
+        chapter.session_archived_at=utcnow_naive()
+    (root / "session.sesx").unlink()
+    assert lifecycle.enqueue_audit("chapter",force=force,initiator_id="owner" if force else "") is None
+    assert source.read_bytes() == b"unchanged source audio" and queue == []
+
+
+def test_deleted_sesx_stops_already_queued_paid_worker_before_service(factory,queue,monkeypatch):
+    from pathlib import Path
+    from app import worker_tasks
+    from app.services import asr_audit
+    assert lifecycle.enqueue_audit("chapter")
+    root=Path(lifecycle.settings.audio_storage_path)
+    source=root / "intact.wav"
+    source.write_bytes(b"unchanged source audio")
+    project=root / "session.sesx"
+    saved_project=project.read_bytes()
+    project.unlink()
+    monkeypatch.setattr(worker_tasks,"SessionLocal",factory)
+    monkeypatch.setattr(asr_audit,"run_asr_audit",lambda *a,**kw:pytest.fail("paid service without SESX"))
+    worker_tasks.perform_asr_audit_task(**queue[0])
+    with factory() as db:
+        run=db.query(BackgroundRun).one()
+        assert run.status == "skipped"
+        meta=json.loads(run.meta_json)
+        assert meta["payment_state"] == "not_started" and meta["skip_reason"] == "session_not_assembled"
+    assert source.read_bytes() == b"unchanged source audio"
+    project.write_bytes(saved_project)
+    assert lifecycle.enqueue_audit("chapter")
+
+
+@pytest.mark.parametrize("process_mode",["pilot","local"])
+def test_local_speech_historical_project_without_registry_never_pays(factory,queue,monkeypatch,process_mode):
+    from app import worker_tasks
+    from app.services import asr_audit
+    monkeypatch.setenv("CHAPTER_SPEECH_MODE",process_mode)
+    assert lifecycle.enqueue_audit("chapter",force=True)
+    monkeypatch.setattr(worker_tasks,"SessionLocal",factory)
+    monkeypatch.setattr(asr_audit,"run_asr_audit",lambda *a,**kw:pytest.fail("unregistered SESX paid"))
+    worker_tasks.perform_asr_audit_task(**queue[0])
+    with factory() as db:
+        run=db.query(BackgroundRun).one()
+        meta=json.loads(run.meta_json)
+        assert run.status == "skipped" and meta["payment_state"] == "not_started"
+        assert meta["skip_reason"] == "session_revision_unavailable"
+    assert lifecycle.enqueue_audit("chapter",force=process_mode=="local")

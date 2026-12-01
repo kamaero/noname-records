@@ -31,6 +31,7 @@ from types import SimpleNamespace
 from app.config import settings
 from app.services.asr_run import _role_pieces_in_segments, _transcribe_retrying, book_phrases
 from app.services.asr_transcribe import compress_for_asr, transcribe_file
+from app.services.chapter_speech_scope import exclusion_reason, require_eligible, ScopeExcluded
 from app.services.shared_runtime import is_narrator_name
 from app.time_utils import iso_utc, utcnow_naive
 
@@ -838,7 +839,7 @@ def _judge_required(*, required: list[dict], alignment: dict, heard: dict,
 
 
 def _confirm_flags(*, flags: list[dict], source_path: str = "", judge,
-                   confirm_transcribe, record_cost=None, source_paths=None, source_transcripts=None, language: str = "ru") -> list[dict]:
+                   confirm_transcribe, record_cost=None, source_paths=None, source_transcripts=None, language: str = "ru", before_call=None) -> list[dict]:
     from app.services.asr_align import normalize_words
 
     from app.services.asr_error_evidence import omission_only, primary_window
@@ -873,6 +874,8 @@ def _confirm_flags(*, flags: list[dict], source_path: str = "", judge,
                 # вне клипа не может оправдать обрезанный при сборке пропуск.
                 _cut_window(path, anchor["start"], anchor["end"], window,
                             anchor if flag.get("source_windows") else None)
+                if before_call:
+                    before_call()
                 billed = True
                 fresh, cost = _transcription_result(confirm_transcribe(window))
                 if record_cost:
@@ -904,6 +907,8 @@ def _confirm_flags(*, flags: list[dict], source_path: str = "", judge,
                 all_confirmed = all_confirmed and accepted
                 if not accepted:
                     break
+            except ScopeExcluded:
+                raise
             except Exception as exc:
                 if billed and record_cost:
                     record_cost(None)
@@ -936,6 +941,13 @@ def run_asr_audit(db, chapter_id: str, *, transcribe=None, judge=None,
     chapter_row = db.get(ScriptChapter, str(chapter_id or "").strip())
     if chapter_row is None:
         raise AsrAuditError("chapter_not_found")
+    reason = exclusion_reason(db, chapter_row.id)
+    if reason:
+        audit = AsrAudit(chapter_id=chapter_row.id, status="skipped", error_message=reason,
+                         lines_json=json.dumps({"stt_calls": 0}), stt_cost_rub=0)
+        db.add(audit)
+        db.commit()
+        return audit
     language = asr_language(language) if language is not None else chapter_language(db, chapter_row.id)
     chapter = SimpleNamespace(id=str(chapter_row.id), book_id=str(chapter_row.book_id),
                               chapter_title=str(chapter_row.chapter_title or ""))
@@ -989,6 +1001,12 @@ def run_asr_audit(db, chapter_id: str, *, transcribe=None, judge=None,
         else:
             costs.append(cost)
 
+    def scope_guard():
+        # После сетевого вызова прежний WAL-снимок больше не описывает сдачу главы.
+        db.commit()
+        require_eligible(db, chapter.id)
+        db.commit()
+
     try:
         if snapshot_error:
             raise snapshot_error
@@ -1014,12 +1032,15 @@ def run_asr_audit(db, chapter_id: str, *, transcribe=None, judge=None,
         source_evidence = _preflight_sources(snapshot["sources"], source_paths)
         # Ошибки шлюза и таймауты не доказывают, что провайдер не списал деньги.
         transcribe_call = transcribe or (lambda path: _transcribe_retrying(
-            lambda: _transcribe_fresh(path, model=model, phrases=glossary,
-                                      **({"language": language} if language != "ru" else {})), retry_errors={"asr_http_429"}))
+            lambda: (scope_guard(), _transcribe_fresh(path, model=model, phrases=glossary,
+                                      **({"language": language} if language != "ru" else {})))[1], retry_errors={"asr_http_429"}))
         transcripts = dict(resume["transcripts"]) if resume else {}
         for source_id, source in ([] if resume else source_paths.items()):
+            scope_guard()
             try:
                 payload, cost = _transcription_result(transcribe_call(source))
+            except ScopeExcluded:
+                raise
             except Exception:
                 record_cost(None)
                 raise
@@ -1035,7 +1056,10 @@ def run_asr_audit(db, chapter_id: str, *, transcribe=None, judge=None,
         heard, alignment = _assembled_transcript(snapshot, transcripts)
         audit.transcript_json = json.dumps(heard, ensure_ascii=False)
         db.commit()
-        judge_call = judge or (lambda system, user, schema: default_judge_ask(system, user, schema, model=judge_model))
+        actual_judge = judge or (lambda system, user, schema: default_judge_ask(system, user, schema, model=judge_model))
+        def judge_call(*args):
+            scope_guard()
+            return actual_judge(*args)
         def save_checkpoint(checkpoint):
             meta["judge_checkpoint"] = checkpoint
             audit.lines_json = json.dumps(meta, ensure_ascii=False)
@@ -1047,11 +1071,11 @@ def run_asr_audit(db, chapter_id: str, *, transcribe=None, judge=None,
                                 save_checkpoint=save_checkpoint)
         _attach_source_windows(flags, alignment)
         confirm_call = confirm_transcribe or (lambda path: _transcribe_retrying(
-            lambda: _transcribe_fresh(path, model=confirm_model, phrases=glossary,
-                                      **({"language": language} if language != "ru" else {})), retry_errors={"asr_http_429"}))
+            lambda: (scope_guard(), _transcribe_fresh(path, model=confirm_model, phrases=glossary,
+                                      **({"language": language} if language != "ru" else {})))[1], retry_errors={"asr_http_429"}))
         confirmed = _confirm_flags(flags=flags, source_paths=source_paths, judge=judge_call,
                                    confirm_transcribe=confirm_call, record_cost=record_cost,
-                                   source_transcripts=transcripts, language=language)
+                                   source_transcripts=transcripts, language=language, before_call=scope_guard)
         # Пока модели слушали, редактор мог заменить фикс или текст. Оплаченное
         # сохраняем, но старые выводы не должны обвинить уже исправившегося диктора.
         if _preflight_sources(snapshot["sources"], source_paths) != source_evidence:
@@ -1063,9 +1087,13 @@ def run_asr_audit(db, chapter_id: str, *, transcribe=None, judge=None,
         db.connection().exec_driver_sql("BEGIN IMMEDIATE")
         db.expire_all()
         current_fingerprint = narrator_input_fingerprint(db, chapter.id)
+        require_eligible(db, chapter.id)
         audit.status = "done" if current_fingerprint == snapshot["fingerprint"] else "skipped"
         if audit.status == "skipped":
             audit.error_message = "narrator_input_changed_after_payment"
+    except ScopeExcluded as exc:
+        audit.status = "skipped"
+        audit.error_message = exc.reason
     except Exception as exc:
         db.rollback()
         db.add(audit)
@@ -1091,11 +1119,17 @@ def run_asr_audit(db, chapter_id: str, *, transcribe=None, judge=None,
     notice_audit = SimpleNamespace(status=audit.status, error_message=audit.error_message,
                                   stt_cost_rub=audit.stt_cost_rub, lines_json=audit.lines_json)
     db.commit()
+    if exclusion_reason(db, chapter.id):
+        db.commit()
+        return audit
     source_names = {key: item.get("notice_filename", "") for key, item in (snapshot or {}).get("sources", {}).items()}
     try:
         _notify_owner(db, chapter=chapter, book=book, audit=notice_audit, lines=lines,
-                      flags=flags, confirmed=confirmed, source_names=source_names, **({"notify_result": notify_result} if notify_result is not None else {}))
+                      flags=flags, confirmed=confirmed, source_names=source_names, before_send=scope_guard, **({"notify_result": notify_result} if notify_result is not None else {}))
         db.commit()
+    except ScopeExcluded:
+        db.rollback()
+        return audit
     except Exception:
         db.rollback()
         logger.exception("Не отправлен отчёт владельцу по главе %s", chapter.id)
@@ -1113,10 +1147,14 @@ def run_asr_audit(db, chapter_id: str, *, transcribe=None, judge=None,
                     entry["flags"].append(flag)
         for entry in recipients.values():
             try:
+                scope_guard()
                 entry["take"].role = "Рассказчик"
                 _notify_narrator(db, chapter=chapter, book=book, take=entry["take"], confirmed=entry["flags"],
                                  allowed_source_ids=entry["source_ids"], source_names=source_names)
                 db.commit()
+            except ScopeExcluded:
+                db.rollback()
+                break
             except Exception:
                 db.rollback()
                 logger.exception("Не отправлен отчёт рассказчику по главе %s", chapter.id)
@@ -1141,8 +1179,8 @@ def _chapter_link(book_id: str, chapter_id: str) -> str:
 
 
 def _notify_owner(db, *, chapter, book, audit, lines: dict, flags: list[dict],
-                  confirmed: list[dict], notify_result=None, source_names=None) -> None:
-    """Отчёт владельцу — всегда: чистый результат тоже новость, он закрывает контур."""
+                  confirmed: list[dict], notify_result=None, source_names=None, before_send=None) -> None:
+    """Чистый результат закрывает проверку; сданная глава новых писем не получает."""
     from app.services.telegram import send_telegram_message
 
     header = f"🔍 Strict narrator check: {getattr(book, 'title', '') or ''} · {chapter.chapter_title}".strip(" ·")
@@ -1169,6 +1207,8 @@ def _notify_owner(db, *, chapter, book, audit, lines: dict, flags: list[dict],
                                       link=_chapter_link(str(chapter.book_id), str(chapter.id)),
                                       summary=header + "\n" + counts)
     for message in messages:
+        if before_send:
+            before_send()
         sent = (send_telegram_message(db, message) if notify_result is None else notify_result(message))
         if sent is False or sent == 0:
             break

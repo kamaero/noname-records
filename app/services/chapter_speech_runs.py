@@ -17,6 +17,7 @@ from app.time_utils import utcnow_naive
 from app.services.chapter_speech_tables import reports, cache, checks, decisions
 from app.services import chapter_speech_media as media
 from app.services import chapter_speech_stt as stt
+from app.services.chapter_speech_scope import exclusion_reason, require_eligible, ScopeExcluded
 
 log = logging.getLogger(__name__)
 LEASE = timedelta(minutes=45)
@@ -31,6 +32,8 @@ def encode(value):
 
 
 def register(db, chapter_id, export_id, label, snapshot, *, queued):
+    if exclusion_reason(db, chapter_id, publication=snapshot.get("publication")):
+        return False
     now = utcnow_naive()
     db.execute(insert(reports).values(id=export_id, chapter_id=chapter_id, label=label,
         snapshot=encode(snapshot), status="queued" if queued else "available", next_at=now,
@@ -38,8 +41,9 @@ def register(db, chapter_id, export_id, label, snapshot, *, queued):
 
 
 def queue_report(db, chapter_id, report_id):
+    require_eligible(db, chapter_id)
     changed = db.execute(reports.update().where(reports.c.chapter_id == chapter_id,
-        reports.c.id == report_id, reports.c.status.in_(["available", "waiting", "partial"])).values(
+        reports.c.id == report_id, reports.c.status.in_(["available", "waiting", "partial", "excluded"])).values(
             status="queued", next_at=utcnow_naive(), reason="")).rowcount
     if changed:
         db.execute(checks.delete().where(checks.c.report_id == report_id, checks.c.reason != ""))
@@ -54,7 +58,18 @@ def dispatch_due(sessions=SessionLocal):
     with sessions.begin() as db:
         due = sa.and_(reports.c.status.in_(["queued", "dispatched", "running", "waiting"]),
                       reports.c.next_at <= now)
-        rid = db.scalar(sa.select(reports.c.id).where(due).order_by(reports.c.next_at).limit(1))
+        # Исключённая первая глава не держит очередь остальных активных глав.
+        for candidate in db.execute(sa.select(reports.c.id, reports.c.chapter_id).where(due)
+                                    .order_by(reports.c.next_at)).all():
+            reason = exclusion_reason(db, candidate.chapter_id)
+            if reason:
+                db.execute(reports.update().where(reports.c.id == candidate.id).values(
+                    status="excluded", reason=reason, lease=""))
+                continue
+            rid = candidate.id
+            break
+        else:
+            return
         if not rid or not db.execute(reports.update().where(reports.c.id == rid, due).values(
                 status="dispatched", lease="", next_at=now+timedelta(minutes=10))).rowcount:
             return
@@ -95,7 +110,8 @@ def _finish(sessions, rid, token, state, reason, *, notify=False):
         _guard(db, rid, token, status=state, reason=reason)
         db.execute(reports.update().where(reports.c.id == rid).values(
             lease="", next_at=utcnow_naive()+timedelta(minutes=5)))
-        if notify:
+        if notify and not exclusion_reason(db, db.scalar(
+                sa.select(reports.c.chapter_id).where(reports.c.id == rid))):
             from app.config import settings
             from app.services.telegram import send_telegram_message
             if settings.owner_telegram_id and settings.telegram_notify_enabled:
@@ -110,7 +126,7 @@ def _finish(sessions, rid, token, state, reason, *, notify=False):
 
 
 def run_report(report_id, *, sessions=SessionLocal, recognize=None, signature=None,
-               copy_member=None, analyze=None, notify=True):
+               copy_member=None, analyze=None, notify=True, verify_revision=None):
     from app.services.chapter_speech_analysis import analyze_clip
     if mode() not in ("pilot", "local"):
         return
@@ -127,7 +143,17 @@ def run_report(report_id, *, sessions=SessionLocal, recognize=None, signature=No
         snapshot, chapter_id = json.loads(row["snapshot"]), row["chapter_id"]
         prior = dict(db.execute(sa.select(checks.c.clip_key, checks.c.reason).where(
             checks.c.report_id == report_id)).all())
+    def scope_guard():
+        with sessions() as db:
+            require_eligible(db, chapter_id)
+
     try:
+        scope_guard()
+        try:
+            (verify_revision or media.verify_saved_revision)(sessions, chapter_id, report_id, snapshot)
+        except Exception as exc:
+            raise stt.SpeechSttError("revision_unavailable") from exc
+        scope_guard()
         version = (signature if signature is not None else stt.model_signature()) if snapshot["clips"] else ""
         partial = any(prior.values())
         started = time.monotonic()
@@ -145,6 +171,7 @@ def run_report(report_id, *, sessions=SessionLocal, recognize=None, signature=No
                         db.execute(reports.update().where(reports.c.id == report_id).values(
                             next_at=utcnow_naive(), lease=""))
                     return
+                scope_guard()
                 try:
                     if snapshot.get("language", "ru") != "ru":
                         raise stt.SpeechSttError("unsupported_local_audit_language", state="uncertain")
@@ -164,9 +191,12 @@ def run_report(report_id, *, sessions=SessionLocal, recognize=None, signature=No
                         return hashlib.sha256(encode([digest, version, stage]).encode()).hexdigest()
 
                     if recognize is None:
+                        scope_guard()
                         primary = _cached(sessions, cache_key("primary"), stt.recognize_primary, wav)
+                        scope_guard()
                         secondary = _cached(sessions, cache_key("secondary"), stt.recognize_secondary, wav)
                     else:
+                        scope_guard()
                         primary, secondary = _cached(sessions, cache_key("both"), recognize, wav)
                     if primary.get("text", "").strip() and not secondary.strip():
                         raise stt.SpeechSttError("stt_secondary_empty", state="uncertain")
@@ -182,8 +212,15 @@ def run_report(report_id, *, sessions=SessionLocal, recognize=None, signature=No
                 except (ValueError, FileNotFoundError, subprocess.SubprocessError) as exc:
                     _outcome(sessions,report_id,token,clip,[],"source_or_clip_unavailable")
                     partial = True
+        scope_guard()
         _finish(sessions,report_id,token,"partial" if partial or snapshot["missing"] else "done",
                 "",notify=notify)
+    except ScopeExcluded as exc:
+        try:
+            _finish(sessions, report_id, token, "excluded", exc.reason)
+        except LeaseLost:
+            pass
+        return
     except LeaseLost:
         return
     except Exception as exc:

@@ -167,3 +167,12 @@ publication resumes the same report. Completed clips and independent transcripts
 are cached; an unavailable model host leaves the report waiting for retry.
 Manual legacy paid checks remain explicit actions under your existing BYOK
 settings. Set `CHAPTER_SPEECH_MODE=off` to retain the original workflow.
+
+
+New local and legacy narrator checks are limited to chapters still in production:
+the chapter must have a real saved SESX, must not be released, and its book must
+not be marked complete. Delivery to mixing does not exclude it. These conditions
+are checked again in queued workers before model calls and notifications. Saved
+reports, transcripts and decisions remain available. Reopening an eligible chapter
+does not restart an excluded local report automatically; choose **Check revision**
+to resume it explicitly.

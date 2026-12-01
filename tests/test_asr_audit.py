@@ -84,6 +84,7 @@ def audio_sources(tmp_path, monkeypatch):
     (root / "k").mkdir(parents=True)
     (root / "k/take-r.wav").write_bytes(b"0" * 10)
     (root / "k/fix.wav").write_bytes(b"1" * 5)
+    (root / "session.sesx").write_text('<sesx><session sampleRate="48000"/></sesx>')
     monkeypatch.setattr(settings, "audio_storage_path", str(root))
     return root
 
@@ -138,7 +139,7 @@ def _make_ready_chapter(db):
                       source_format="txt", created_at=utcnow_naive()))
     chapter_id = "ch-12"
     db.add(ScriptChapter(id=chapter_id, book_id=BOOK, chapter_index=12,
-                         chapter_title=TITLE_LINE, status="published"))
+                         chapter_title=TITLE_LINE, status="published", session_key="session.sesx", session_location="local"))
     db.add(Character(book_id=BOOK, name="Рассказчик", actor_name="Алексей Тестов"))
     lines = [NARRATION_FULL, NARRATION_PARTIAL, TAG_LINE, TITLE_LINE]
     for ordinal, text in enumerate(lines):
@@ -946,7 +947,7 @@ def test_latest_audits_checks_many_chapters_with_bounded_queries(db, cached_chap
     chapter_ids = [f"chapter-{index}" for index in range(20)]
     for index, cid in enumerate(chapter_ids):
         text, label, aid, sid = "Начался новый день.", f"Глава {index}", f"audio-{index}", f"{cid}:00000"
-        db.add(ScriptChapter(id=cid, book_id=BOOK, chapter_index=index, chapter_title=label, status="published"))
+        db.add(ScriptChapter(id=cid, book_id=BOOK, chapter_index=index, chapter_title=label, status="published", session_key="session.sesx", session_location="local"))
         db.add(V2Segment(id=sid, book_id=BOOK, chapter_id=cid, ordinal=0, kind="paragraph", text=text))
         db.add(V2Attribution(id=f"attr-{index}", segment_id=sid, span_start=0,
                              span_end=len(text), speaker="Рассказчик", version=1))
@@ -1024,7 +1025,7 @@ def test_ambiguous_legacy_book_code_never_starts_paid_audit(db, monkeypatch):
 def test_duplicate_chapter_label_never_starts_paid_audit(db):
     chapter_id = _make_ready_chapter(db)
     db.add(ScriptChapter(id="duplicate", book_id=BOOK, chapter_index=13,
-                         chapter_title=TITLE_LINE, status="published"))
+                         chapter_title=TITLE_LINE, status="published", session_key="session.sesx", session_location="local"))
     db.flush()
     called = []
     with pytest.raises(asr_audit.AsrAuditError, match="ambiguous_chapter_label"):
@@ -1492,3 +1493,50 @@ def test_english_resume_reuses_stt_and_keeps_english_judge(db, monkeypatch):
         transcribe=lambda *args: pytest.fail("full STT repeated"), judge=judge)
     assert result.status == "done" and result.language == "en"
     assert json.loads(result.lines_json)["stt_calls"] == 0
+
+
+def test_legacy_audit_release_after_primary_retains_transcript_and_stops_judge(db, monkeypatch):
+    from app.time_utils import utcnow_naive
+    chapter_id=_make_ready_chapter(db)
+    calls=[]
+    monkeypatch.setattr(asr_audit,"_notify_owner",lambda *a,**kw:pytest.fail("owner notice after release"))
+    monkeypatch.setattr(asr_audit,"_notify_narrator",lambda *a,**kw:pytest.fail("actor notice after release"))
+    def transcribe(path):
+        db.get(ScriptChapter,chapter_id).released_at=utcnow_naive()
+        db.commit()
+        calls.append("primary")
+        return _heard_with(NARRATION_FULL,NARRATION_PARTIAL),1.5
+    audit=run_asr_audit(db,chapter_id,transcribe=transcribe,judge=lambda *a:pytest.fail("judge after release"))
+    assert calls == ["primary"] and audit.status == "skipped" and audit.error_message == "chapter_released"
+    assert audit.stt_cost_rub == 1.5 and json.loads(audit.transcript_json)
+
+
+def test_owner_notice_rechecks_scope_between_message_parts(monkeypatch):
+    from types import SimpleNamespace
+    from app.services import asr_notice
+    from app.services.chapter_speech_scope import ScopeExcluded
+    monkeypatch.setattr(asr_notice,"audit_findings_messages",lambda **kw:["first","second"])
+    sent=[]
+    def guard():
+        if sent:
+            raise ScopeExcluded("chapter_released")
+    with pytest.raises(ScopeExcluded,match="chapter_released"):
+        asr_audit._notify_owner(None,chapter=SimpleNamespace(id="chapter",book_id="book",chapter_title="Sample"),
+            book=SimpleNamespace(title="Sample",language="en"),
+            audit=SimpleNamespace(status="done",lines_json="{}",stt_cost_rub=0),lines={"required":[]},
+            flags=[],confirmed=[],notify_result=lambda message:sent.append(message) or True,before_send=guard)
+    assert sent == ["first"]
+
+
+def test_legacy_paid_audit_missing_sesx_never_uses_intact_wav_or_saved_fingerprint(db,monkeypatch,audio_sources):
+    chapter_id=_make_ready_chapter(db)
+    chapter=db.get(ScriptChapter,chapter_id)
+    chapter.audit_assembly_fingerprint="saved-assembly"
+    db.commit()
+    (audio_sources / "session.sesx").unlink()
+    assert (audio_sources / "k/take-r.wav").is_file()
+    audit=run_asr_audit(db,chapter_id,
+        transcribe=lambda *a:pytest.fail("paid transcription without SESX"),
+        judge=lambda *a:pytest.fail("paid judge without SESX"))
+    assert audit.status == "skipped" and audit.error_message == "session_not_assembled"
+    assert audit.stt_cost_rub == 0 and json.loads(audit.lines_json)["stt_calls"] == 0

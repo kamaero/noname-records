@@ -29,7 +29,12 @@ def _login(client, uid="owner", roles=None):
 
 
 @pytest.fixture()
-def studio(monkeypatch):
+def studio(monkeypatch, tmp_path):
+    from app.config import settings
+    root=tmp_path / "audio"
+    root.mkdir()
+    (root / "session.sesx").write_text('<sesx><session sampleRate="48000"/></sesx>')
+    monkeypatch.setattr(settings,"audio_storage_path",str(root))
     engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
     Base.metadata.create_all(engine)
     reports.metadata.create_all(engine)
@@ -60,7 +65,7 @@ def studio(monkeypatch):
     with factory.begin() as db:
         db.add(ScriptBook(id="book", title="Проверочная книга", source_filename="book.txt", source_format="txt"))
         for cid in ("chapter-a", "chapter-b"):
-            db.add(ScriptChapter(id=cid, book_id="book", chapter_index=1 if cid.endswith("a") else 2, chapter_title=cid))
+            db.add(ScriptChapter(id=cid, book_id="book", chapter_index=1 if cid.endswith("a") else 2, chapter_title=cid, session_key="session.sesx", session_location="local"))
         for uid, role in [("owner", "admin"), ("dictor", "dictor"), ("author", "author"), ("agent", "agent"), ("inactive", "admin")]:
             db.add(User(id=uid, login=uid, password_hash="unused", is_active="false" if uid == "inactive" else "true"))
             db.add(UserRole(user_id=uid, role=role))

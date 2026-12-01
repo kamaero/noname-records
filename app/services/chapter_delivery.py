@@ -95,6 +95,7 @@ def book_recording_status(db, book_id: str, *, ambient: bool = False) -> dict | 
     редактора — дикторам эмбиент не показан. Фоновая архивация их не просит; без флага
     поля нулевые.
     """
+    from app.services.chapter_speech_scope import exclusion_reason as speech_scope_reason
     from app.services.role_identity import book_roles
     from app.services.chapter_titles import TITLE_ROLE
     identities = book_roles(db, book_id)
@@ -282,7 +283,8 @@ def book_recording_status(db, book_id: str, *, ambient: bool = False) -> dict | 
             "session_outdated": bool(chapter.session_archived_at and chapter.session_outdated_at),
             # Записано архивацией (`archive_chapter_session`), не посчитано здесь заново.
             "session_markers_skipped": int(chapter.session_markers_skipped or 0),
-            "audit_assembled": bool(chapter.audit_assembly_fingerprint and chapter.audit_narrator_fingerprint),
+            "audit_assembled": bool(chapter.audit_assembly_fingerprint and chapter.audit_narrator_fingerprint
+                                    and not speech_scope_reason(db, chapter.id)),
             **AMBIENT_EMPTY,
         })
     from app.config import settings

@@ -87,9 +87,20 @@ def perform_asr_audit_task(chapter_id: str, run_id: str = "", *,
 
     session_factory = SessionLocal
     personal_notice = _initiator_notice(session_factory, initiator_id)
+    from app.services.chapter_speech_scope import exclusion_reason, require_eligible, ScopeExcluded
+    def manual_result(text):
+        with session_factory() as current:
+            if exclusion_reason(current, chapter_id):
+                return
+        _manual_chapter_result(session_factory, initiator_id, chapter_id, text)
     try:
         with session_factory() as db:
             if not claim_audit_run(db, run_id):
+                return
+            reason = exclusion_reason(db, chapter_id)
+            if reason:
+                record_payment_boundary(db, run_id, state="not_started", skip_reason=reason)
+                _finish_background_run(session_factory, BackgroundRun, run_id, "skipped", reason)
                 return
             import json
             run = db.get(BackgroundRun, run_id)
@@ -118,8 +129,7 @@ def perform_asr_audit_task(chapter_id: str, run_id: str = "", *,
                 record_payment_boundary(db, run_id, state="not_started", skip_reason="assembly_changed_before_payment")
                 _finish_background_run(session_factory, BackgroundRun, run_id, "skipped",
                                        "Chapter inputs changed after assembly; no payment was made")
-                _manual_chapter_result(session_factory, initiator_id, chapter_id,
-                                      "Strict check cancelled: chapter inputs changed; no payment was made.")
+                manual_result("Strict check cancelled: chapter inputs changed; no payment was made.")
                 return
             if resume_audit_id:
                 from app.services.asr_audit import validated_resume
@@ -130,6 +140,16 @@ def perform_asr_audit_task(chapter_id: str, run_id: str = "", *,
                     record_payment_boundary(db, run_id, state="not_started", skip_reason="resume_unavailable")
                     _finish_background_run(session_factory, BackgroundRun, run_id, "skipped", "resume_unavailable")
                     return
+            db.commit()
+            from app.services.chapter_speech_runs import mode
+            from app.services.chapter_speech_media import verify_latest_session
+            try:
+                verify_latest_session(session_factory,chapter_id,required=mode() in {"pilot","local"})
+            except Exception:
+                record_payment_boundary(db,run_id,state="not_started",skip_reason="session_revision_unavailable")
+                _finish_background_run(session_factory,BackgroundRun,run_id,"skipped","session_revision_unavailable")
+                return
+            require_eligible(db, chapter_id)
             record_payment_boundary(db, run_id, state="possibly_paid")
             from app.models import ScriptChapter
             from app.services import spend
@@ -155,8 +175,12 @@ def perform_asr_audit_task(chapter_id: str, run_id: str = "", *,
             db.commit()
             if audit.status == "skipped" and audit.error_message in {"narrator_input_changed", "no_narrator_take"}:
                 record_payment_boundary(db, run_id, state="not_started", skip_reason=audit.error_message)
-                _manual_chapter_result(session_factory, initiator_id, chapter_id,
-                                      "Strict check cancelled: narrator inputs changed or are missing; no payment was made.")
+                manual_result("Strict check cancelled: narrator inputs changed or are missing; no payment was made.")
+            if audit.status == "skipped" and audit.error_message in {
+                    "chapter_released", "book_voiced", "session_not_assembled", "chapter_not_found"}:
+                calls = json.loads(audit.lines_json or "{}").get("stt_calls", 0)
+                record_payment_boundary(db, run_id, state="completed" if calls else "not_started",
+                                        skip_reason=audit.error_message)
             if (audit.status == "done" or audit.status == "skipped"
                     and audit.error_message == "narrator_input_changed_after_payment"):
                 record_payment_boundary(db, run_id, state="completed")
@@ -166,9 +190,13 @@ def perform_asr_audit_task(chapter_id: str, run_id: str = "", *,
         if audit_status == "done":
             from app.services.mirror_wakeup import request_mirror_wakeup
             request_mirror_wakeup()
+    except ScopeExcluded as exc:
+        with session_factory() as db:
+            record_payment_boundary(db, run_id, state="not_started", skip_reason=exc.reason)
+        _finish_background_run(session_factory, BackgroundRun, run_id, "skipped", exc.reason)
+        return
     except Exception as exc:
-        _manual_chapter_result(session_factory, initiator_id, chapter_id,
-                              f"Strict check incomplete ({type(exc).__name__}). Check the chapter log.")
+        manual_result(f"Strict check incomplete ({type(exc).__name__}). Check the chapter log.")
         _fail_background_run(session_factory, run_id, exc)
         raise
 

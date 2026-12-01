@@ -15,6 +15,7 @@ from sqlalchemy import and_, case, exists, func, insert, literal, or_, select, u
 
 from app.config import settings
 from app.db import SessionLocal
+from app.services.chapter_speech_scope import exclusion_reason
 from app.models import AsrAudit, AudioFile, BackgroundRun, ScriptChapter
 from app.redis_client import get_queue
 from app.time_utils import utcnow_naive
@@ -176,6 +177,8 @@ def record_audit_assembly(db, chapter_id: str, *, book_status: dict | None = Non
 
 
 def assembled_audit_snapshot(db, chapter_id: str) -> dict | None:
+    if exclusion_reason(db, chapter_id):
+        return None
     chapter = db.get(ScriptChapter, str(chapter_id or "").strip())
     if chapter is not None and chapter.session_key:
         from app.services import audio_storage, nas_health
@@ -201,12 +204,17 @@ def assembled_audit_snapshot(db, chapter_id: str) -> dict | None:
 
 
 def enqueue_audit(chapter_id: str, *, force: bool = False, initiator_id: str = "", session_factory=None, notify_narrator: bool = True, resume_audit_id: str = "") -> str | None:
+    from app.services.chapter_speech_runs import mode
+    if mode() == "local" and not (force or initiator_id or resume_audit_id):
+        return None
     if not settings.asr_audit_enabled:
         return None
     from app.services.asr_audit import AUDIT_POLICY_VERSION
     sessions = session_factory or SessionLocal
     chapter_id = str(chapter_id or "").strip()
     with sessions() as db:
+        if exclusion_reason(db, chapter_id):
+            return None
         if resume_audit_id:
             from app.services.asr_audit import validated_resume
             validated_resume(db, chapter_id, resume_audit_id)
@@ -249,7 +257,8 @@ def enqueue_audit(chapter_id: str, *, force: bool = False, initiator_id: str = "
                 BackgroundRun.status == "skipped",
                 func.coalesce(func.json_extract(run_meta, "$.payment_state"), "unknown") == "not_started",
                 func.coalesce(func.json_extract(run_meta, "$.skip_reason"), "unknown").in_(
-                    ["assembly_changed_before_payment", "narrator_input_changed", "no_narrator_take"]),
+                    ["assembly_changed_before_payment", "narrator_input_changed", "no_narrator_take",
+                     "session_revision_unavailable", "session_not_assembled"]),
             )
             prior = exists(select(BackgroundRun.id).where(
                 BackgroundRun.run_key == run_key, ~safe_skip,

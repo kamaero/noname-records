@@ -437,7 +437,7 @@ export function AsrCoveragePage() {
           const audit = row.audit;
           const busy = audit?.status === "queued" || audit?.status === "running";
           const failed = audit?.status === "failed";
-          const canRun = isAdmin && row.recorded_roles > 0;
+          const canRun = isAdmin && row.audit_assembled && !row.released_at && !book?.voiced_at;
           const canResume = canRun && audit?.resume_available && audit.audit_id;
           const resumeLabel = failed ? "Failed. Retry?" : "resume";
           const label = !audit ? "—" : audit.status === "unknown" ? "outcome unknown" : busy ? "auditing…"
@@ -449,7 +449,9 @@ export function AsrCoveragePage() {
             : audit.status === "unknown" ? "The previous check and payment outcome are unknown. Review the task log before starting a new full check."
             : audit.status === "stale" ? "The script or recording changed; assembly will refresh the narrator check"
             : audit.status === "failed" ? "The run stopped. See the task log for details"
-            : audit.status === "skipped" ? (audit.error_message?.includes("narrator_input_changed_after_payment")
+            : audit.status === "skipped" ? (audit.error_message?.includes("session_revision_unavailable")
+              ? "The saved SESX changed or is unavailable. The check was skipped before payment."
+              : audit.error_message?.includes("narrator_input_changed_after_payment")
               ? "The narrator recording changed during the audit. The paid result is saved; automatic retry is disabled."
               : "Audit skipped. See the task log for conditions and payment status")
             : `Strict audit (${audit.model}): flagged ${audit.flags}, confirmed ${audit.confirmed}. STT cost ${audit.stt_cost_rub == null ? "unknown" : `${audit.stt_cost_rub.toFixed(2)} ₽`}`;
@@ -563,7 +565,7 @@ export function AsrCoveragePage() {
         ),
       },
     ],
-    [canDownload, isAdmin, release, recognise, ambient, stopAmbient, openChapters, openNasChapters, nasDigits],
+    [canDownload, isAdmin, release, recognise, ambient, stopAmbient, openChapters, openNasChapters, nasDigits, book?.voiced_at],
   );
 
   const toggleChapter = useCallback((row: BookRecordingChapter) => {

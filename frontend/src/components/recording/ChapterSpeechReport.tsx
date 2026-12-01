@@ -6,7 +6,7 @@ import "./ChapterSpeechReport.css";
 
 type State = "confirm" | "dismiss" | "accept" | "review";
 type Summary = { id: string; label: string; status: string; reason?: string; created_at?: string };
-type ReportList = { enabled: boolean; reports: Summary[]; exports: Array<{ id: string; label: string }> };
+type ReportList = { enabled: boolean; scope_reason?: string; reports: Summary[]; exports: Array<{ id: string; label: string }> };
 type Evidence = {
   reference?: { form?: string; source?: string; annotation_source?: string; conflict?: boolean };
   acoustic?: { reason?: string; status?: string };
@@ -29,7 +29,7 @@ type Report = Summary & {
 };
 
 const statusNames: Record<string, string> = {
-  queued: "Queued", dispatched: "Waiting in queue", running: "Checking", waiting: "Waiting for recognition",
+  available: "Ready to check", archived: "Archived report", excluded: "Check stopped", queued: "Queued", dispatched: "Waiting in queue", running: "Checking", waiting: "Waiting for recognition",
   waiting_local: "Waiting for recognition", partial: "Partially checked", done: "Check complete",
   complete: "Check complete", failed: "Check stopped", disabled: "Check disabled",
 };
@@ -48,6 +48,11 @@ function time(seconds: number | null) {
 function reasonText(reason?: string) {
   if (!reason) return "";
   const known: Record<string, string> = {
+    revision_unavailable: "This saved revision cannot be verified; no recognition was started.",
+    chapter_released: "This chapter has been released. Saved reports remain available.",
+    book_voiced: "This book is marked complete. Saved reports remain available.",
+    session_not_assembled: "Save a chapter SESX project before starting a new check.",
+    chapter_not_found: "The chapter is unavailable. Saved reports remain readable.",
     not_assembled: "Line is missing from this revision", clip_not_in_session: "Clip is missing or changed in the project",
     unsupported_session_edit: "Edits or time stretching require review",
     overlapping_session_clips: "Overlapping clips require review",
@@ -196,11 +201,11 @@ function AdminReport({ chapterId }: { chapterId: string }) {
   return <section className="v2r-narrator-audit speech-report" aria-labelledby={heading}>
     <div className="v2r-narrator-audit-heading"><h2 id={heading}>Speech across all roles</h2><button className="btn btn-sm" type="button" disabled={list.isFetching} onClick={() => { void list.refetch(); void client.invalidateQueries({ queryKey: ["chapter-speech-report", base] }); }}>Refresh</button></div>
     {list.isPending ? <p role="status">Loading chapter checks…</p> : list.isError ? <p role="alert">Speech checks are unavailable. Try refreshing.</p> : <>
-      {!list.data.enabled ? <p className="v2r-narrator-audit-hint">Local checking is disabled. Saved reports are available below.</p> : null}
-      {list.data.exports.length ? <div className="speech-report-actions">
+      {!list.data.enabled ? <p className="v2r-narrator-audit-hint">{list.data.scope_reason ? reasonText(list.data.scope_reason) : "Local checking is disabled. Saved reports are available below."}</p> : null}
+      {list.data.enabled && list.data.exports.length ? <div className="speech-report-actions">
         <label className="v2r-narrator-audit-chapter">Revision<select className="v2r-select" value={exportId || list.data.exports[0].id} onChange={(event) => setExportId(event.target.value)}>{list.data.exports.map((item) => <option value={item.id} key={item.id}>{item.label}</option>)}</select></label>
         <button className="btn btn-sm" type="button" disabled={!list.data.enabled || start.isPending} onClick={() => start.mutate()}>{start.isPending ? "Starting…" : "Check revision"}</button>
-      </div> : <p>Checking becomes available after a chapter revision is saved.</p>}
+      </div> : list.data.enabled ? <p>Checking becomes available after a chapter revision is saved.</p> : null}
       {start.isError ? <p role="alert">The check could not be started. Try again.</p> : null}
       {list.data.reports.length ? <label className="v2r-narrator-audit-chapter">Report<select className="v2r-select" value={selected} onChange={(event) => setReportId(event.target.value)}>{list.data.reports.map((item) => <option key={item.id} value={item.id}>{item.label} · {statusNames[item.status] ?? "Saved"}</option>)}</select></label> : null}
       {selected ? <ReportBody key={selected} base={base} id={selected} /> : null}
