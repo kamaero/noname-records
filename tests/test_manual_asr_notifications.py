@@ -17,6 +17,13 @@ from app import worker_tasks as worker
 
 @pytest.fixture
 def factory(tmp_path, monkeypatch):
+    root = tmp_path / "audio"
+    root.mkdir()
+    (root / "session.sesx").write_text('<sesx><session sampleRate="48000"/></sesx>')
+    monkeypatch.setattr(settings, "audio_storage_path", str(root))
+    # Эти тесты проверяют прежние письма, а не новый реестр локальных проверок.
+    # При этом сама сессия сохраняется настоящим файлом: метаданных недостаточно.
+    monkeypatch.setenv("CHAPTER_SPEECH_MODE", "off")
     engine = create_engine(f"sqlite:///{tmp_path / 'manual-asr.db'}")
     Base.metadata.create_all(engine)
     result = sessionmaker(bind=engine, autoflush=False)
@@ -49,7 +56,8 @@ def sends(monkeypatch):
 def _seed_asr(factory):
     with factory() as db:
         db.add(ScriptBook(id="book", title="Test book", source_filename="test.txt", source_format="txt"))
-        db.add(ScriptChapter(id="chapter", book_id="book", chapter_index=1, chapter_title="Test chapter"))
+        db.add(ScriptChapter(id="chapter", book_id="book", chapter_index=1, chapter_title="Test chapter",
+                             session_key="session.sesx", session_location="local"))
         db.add(AudioFile(id="take", role_book_id="book", book_code="Test",
                          chapter="Test chapter", role="Narrator", actor_name="Test actor", kind="take",
                          original_filename="test.wav", stored_key="test.wav", mime_type="audio/wav", size_bytes=1))
@@ -153,6 +161,7 @@ def test_manual_routes_use_session_uid_and_auto_audit_has_no_initiator(factory, 
 
 @pytest.mark.parametrize("initiator", ["admin-2", ""])
 def test_audit_queue_persists_manual_initiator_without_changing_auto_kwargs(factory, monkeypatch, initiator):
+    _seed_asr(factory)
     monkeypatch.setattr(settings, "asr_audit_enabled", True)
     snapshot = {"assembled_fingerprint": "assembly", "narrator_take_id": "take", "narrator_input_fingerprint": "input"}
     monkeypatch.setattr(lifecycle, "assembled_audit_snapshot", lambda *a: snapshot)
@@ -228,7 +237,7 @@ def test_actual_audit_changes_only_operator_report_and_keeps_narrator_letter(fac
     from tests.test_asr_audit import _make_ready_chapter, _heard_with, _judge, _spy_sends, NARRATION_FULL, NARRATION_PARTIAL
 
     root = tmp_path / "audio"
-    (root / "k").mkdir(parents=True)
+    (root / "k").mkdir(parents=True, exist_ok=True)
     (root / "k/take-r.wav").write_bytes(b"0" * 10)
     monkeypatch.setattr(settings, "audio_storage_path", str(root))
     monkeypatch.setattr(asr_audit, "_cut_window", lambda *a, **k: "/tmp/test-audit-window.mp3")
