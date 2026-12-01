@@ -482,3 +482,6 @@ app.add_api_route("/api/v2/illustrations/{illustration_id}", api_v2_bind_illustr
 app.add_api_route("/api/v2/illustrations/{illustration_id}/image", api_v2_illustration_image, methods=["GET"])
 app.add_api_route("/api/v2/books/{book_id}/run", api_v2_run, methods=["POST"])
 app.add_api_route("/api/v2/books/{book_id}/stop", api_v2_stop, methods=["POST"])
+
+from app.v2.chapter_speech_api import router as chapter_speech_router
+app.include_router(chapter_speech_router)

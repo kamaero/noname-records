@@ -275,6 +275,10 @@ def assemble_narrator_chapter(db, chapter_id):
             if not same_folders:
                 return {"written": False, "reason": "assembly_directory_changed", "replaced": ""}
             _publish(folder, name, lambda target: target.write(data))
+            from app.services.chapter_speech_media import register_assembly
+            file_mapping = {item.canonical_filename: mapping[os.path.abspath(audio_storage.resolve_path(
+                item.stored_key, location=item.location or "local"))] for item in sources}
+            register_assembly(db, chapter.id, "/".join((*parts, name)), location, xml, file_mapping)
             record_audit_assembly(db, chapter.id, narrator_only=True)
             chapter.session_key = "/".join((*parts, name))
             chapter.session_location = location

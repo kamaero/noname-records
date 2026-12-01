@@ -17,6 +17,7 @@ import { ApiError, apiGet, apiPostJson, describeApiError } from "../api/client";
 import { useToast } from "../components/ToastProvider";
 import { Button, DataTable, EmptyState, LinkButton, PageHeader, type Column } from "../ui";
 import { Icon } from "../components/Icon";
+import { ChapterSpeechReport } from "../components/recording/ChapterSpeechReport";
 import { ChapterFilesRow } from "../components/asr/ChapterFilesRow";
 import { NasDeliveryDetails } from "../components/asr/NasDeliveryDetails";
 import type { BookRecordingChapter, BookRecordingResponse, BooksResponse, MeResponse } from "../types";
@@ -590,10 +591,11 @@ export function AsrCoveragePage() {
           {row.session_markers_skipped > 0 ? <span className="asr-broken">{row.session_markers_skipped} {plural(row.session_markers_skipped, "marker", "markers", "markers")} without a position</span> : null}
         </div>
         <ChapterFilesRow chapterId={row.chapter_id} audit={row.audit} bookId={bookId} canDelete={canDeleteTakes} nasDelivery={row.nas_delivery} />
+        {isAdmin ? <ChapterSpeechReport chapterId={row.chapter_id} isAdmin={isAdmin} /> : null}
         </> : null}
       </>;
     },
-    [openChapters, openNasChapters, bookId, canDeleteTakes, canDownload, verify],
+    [openChapters, openNasChapters, bookId, canDeleteTakes, canDownload, verify, isAdmin],
   );
 
   // Сохранённый архив учитывается и после изменения сценария.

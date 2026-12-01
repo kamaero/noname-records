@@ -124,3 +124,46 @@ Before publication, run `scripts/release_audit.py --tree --history --release` wi
 ## Narrator chapter replacements
 
 A narrator chapter recording marked `_fix` is a full replacement by default for new uploads. Its filename must explicitly name the chapter, for example `Sample_Chapter1_Narrator_fix.wav`. On the website, choose **Short correction only** for a few corrected lines; in Telegram, choose **Full chapter replacement** or **Short correction only** before processing. A full replacement excludes every earlier narrator source in that chapter. Lines absent from the replacement remain visible as gaps. Later short corrections supplement that replacement. Original files, paid transcripts and previous chapter projects are retained. Historical uploads preserve their previous short-correction behavior. Other roles and separate title recordings keep their current behavior.
+
+
+## Optional local chapter speech review
+
+Local review checks the audio actually used by each saved chapter project, across
+all recorded roles. It uses two independent transcripts of the same clipped PCM;
+stress candidates come from a separate audio-only CTC model. The current GigaAM
+and stress pipeline supports Russian. Unsupported book languages remain explicit
+unchecked passages; local mode never silently falls back to paid recognition.
+The existing English/Russian BYOK narrator workflow remains available with the
+local feature disabled, which is the default.
+
+Install your own compatible primary transcription endpoint, GigaAM weights, and
+optional Whisper CTC stress weights on your own model host. Copy
+`scripts/chapter_speech_gigaam.py` and `scripts/chapter_speech_stress.py` there and
+run the former with `--serve` through the configured SSH command. Set the private
+endpoint credentials and local model directories only on that host. Model files
+are loaded offline; no studio infrastructure, audio or credentials are bundled.
+Configure the SSH alias and pinned model revisions in `.env`, using the optional
+local review entries in `.env.example`.
+
+Start with `CHAPTER_SPEECH_MODE=pilot`. Administrators can expand a chapter on
+**ASR coverage**, select a saved revision, and choose **Check revision**. New
+published projects retain their own script/stress snapshot. A historical current
+project can be checked against the current Reader only when its saved media can
+be verified. That retrospective reference does not prove which marks the actor
+saw when recording. Ambiguous source mappings are shown as missing coverage.
+
+The report contains actor coverage, listening excerpts and independent evidence.
+The owner confirms, dismisses or accepts each spoken variant, and separately
+selects passages to rerecord. Matching acoustic stress controls create no finding;
+uncertain stress remains for listening and never auto-confirms. Actors receive
+no automatic findings from this review. Export Audition CSV markers for that
+revision or one Audacity TXT per original WAV. A saved edited SESX can remap
+markers when its clips remain unambiguous. Audio files and the project are kept
+unchanged.
+
+After your own listening pilot, `CHAPTER_SPEECH_MODE=local` queues one local report
+per published revision and replaces automatic paid narrator audits. Repeated
+publication resumes the same report. Completed clips and independent transcripts
+are cached; an unavailable model host leaves the report waiting for retry.
+Manual legacy paid checks remain explicit actions under your existing BYOK
+settings. Set `CHAPTER_SPEECH_MODE=off` to retain the original workflow.

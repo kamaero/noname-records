@@ -4,9 +4,9 @@
 
 Переменные, чьё имя оканчивается на `KEY`/`TOKEN`/`SECRET`/`PASSWORD`, помечены как секретные — для них показано только «задан ли непустой default в коде», само значение default никогда не печатается.
 
-Всего переменных: **92** (Settings: 90, прочее: 2).
+Всего переменных: **108** (Settings: 90, прочее: 18).
 
-_Сгенерировано из коммита e746d9c._
+_Сгенерировано из коммита 7fc98ac._
 
 ## Settings (`app/config.py`)
 
@@ -107,5 +107,21 @@ _Сгенерировано из коммита e746d9c._
 
 | Переменная | Default | Где читается | Описание |
 |---|---|---|---|
+| `CHAPTER_SPEECH_GIGAAM_DEVICE` | `"cuda"` | `scripts/chapter_speech_gigaam.py:143` |  |
+| `CHAPTER_SPEECH_GIGAAM_MODEL` | `""` | `scripts/chapter_speech_gigaam.py:135` |  |
+| `CHAPTER_SPEECH_MODE` | `"off"` | `app/services/chapter_speech_runs.py:26` |  |
+| `CHAPTER_SPEECH_PRIMARY_API_KEY` | секрет — default пуст | `scripts/chapter_speech_gigaam.py:179` |  |
+| `CHAPTER_SPEECH_PRIMARY_MODEL` | `"whisper-1"` | `scripts/chapter_speech_gigaam.py:185` |  |
+| `CHAPTER_SPEECH_PRIMARY_URL` | `""` | `scripts/chapter_speech_gigaam.py:174` |  |
+| `CHAPTER_SPEECH_SSH_COMMAND` | `"[]"` | `app/services/chapter_speech_stt.py:108` |  |
+| `CHAPTER_SPEECH_SSH_CONFIG` | `""` | `app/services/chapter_speech_stt.py:118` |  |
+| `CHAPTER_SPEECH_SSH_HOST` | `""` | `app/services/chapter_speech_stt.py:106` |  |
+| `CHAPTER_SPEECH_STRESS_MODEL_DIR` |  | `scripts/chapter_speech_gigaam.py:194` |  |
+| `CHAPTER_SPEECH_STRESS_MODEL_DIR` | `""` | `scripts/chapter_speech_stress.py:74` |  |
+| `CHAPTER_SPEECH_STRESS_REVISION` | `""` | `app/services/chapter_speech_stt.py:44` |  |
+| `CHAPTER_SPEECH_STRESS_REVISION` |  | `scripts/chapter_speech_gigaam.py:196` |  |
+| `CHAPTER_SPEECH_STRESS_REVISION` | `""` | `scripts/chapter_speech_gigaam.py:46` |  |
+| `CHAPTER_SPEECH_TIMEOUT` | `"240"` | `app/services/chapter_speech_stt.py:109` |  |
+| `CHAPTER_SPEECH_WORKER_TIMEOUT` | `"230"` | `scripts/chapter_speech_gigaam.py:236` |  |
 | `RQ_QUEUES` |  | `app/worker.py:31` |  |
 | `TELEGRAM_WEBHOOK_URL` | `""` | `scripts/telegram_set_webhook.py:24` |  |

@@ -133,3 +133,21 @@ def test_empty_id_is_refused(db):
 def test_file_dirs_are_scoped_to_the_book():
     dirs = book_purge.book_file_dirs("abc-1")
     assert dirs and all("abc-1" in d for d in dirs)
+
+
+def test_deleted_book_cancels_pending_local_reports_but_keeps_report_history(db):
+    from app.services.chapter_speech_tables import reports, checks
+    from datetime import datetime
+    _seed(db,"gone")
+    _seed(db,"stays")
+    reports.metadata.create_all(db.connection())
+    for key, chapter, status in (("gone-live","gone-c","running"),("gone-done","gone-c","done"),("other","stays-c","queued")):
+        db.execute(reports.insert().values(id=key,chapter_id=chapter,label="Revision",snapshot="{}",status=status,
+                                           reason="",lease="worker",next_at=datetime(2026,1,1),created_at=datetime(2026,1,1)))
+    db.execute(checks.insert().values(report_id="gone-done",clip_key="clip",result="[]",reason=""))
+    book_purge.purge_book_rows(db,"gone")
+    rows={row.id:row for row in db.execute(select(reports))}
+    assert rows["gone-live"].status == "archived" and rows["gone-live"].lease == ""
+    assert rows["gone-live"].reason == "chapter_removed"
+    assert rows["gone-done"].status == "done" and rows["other"].status == "queued"
+    assert db.execute(select(checks)).one().report_id == "gone-done"

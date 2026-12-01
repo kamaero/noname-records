@@ -214,13 +214,20 @@ def render_db_schema_md() -> str:
         if table:
             table_to_class[table] = cls
 
-    metadata = Base.metadata
+    from sqlalchemy import MetaData
+    from app.services.chapter_speech_tables import metadata as speech_metadata
+    metadata = MetaData()
+    # Изолированные таблицы миграции тоже входят в справочник, хотя bootstrap
+    # старой установки намеренно не создаёт их через Base.metadata.
+    for source in (Base.metadata, speech_metadata):
+        for table in source.tables.values():
+            table.to_metadata(metadata)
     lines: list[str] = []
     lines.append("# Справочник схемы базы данных")
     lines.append("")
     lines.append(
         "Получено интроспекцией `SQLAlchemy`-метаданных: импортируются `app.models` и "
-        "`app.v2.models`, дальше используется `Base.metadata` (та же `Base`, что в `app/db.py`)."
+        "`app.v2.models`, используются `Base.metadata` и изолированные таблицы локальной проверки речи."
     )
     lines.append("")
     lines.append(f"Всего таблиц: **{len(metadata.tables)}**.")

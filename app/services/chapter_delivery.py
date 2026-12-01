@@ -1794,6 +1794,10 @@ def archive_chapter_session(db, chapter_id: str, *, book_status: dict | None = N
         replaced = _backup_key(key, chapter.session_archived_at, studio_timezone=studio_timezone(db))
         audio_storage.move_file(key, replaced, location="nas")
     audio_storage.write_file(key, data, location="nas")
+    from app.services.chapter_speech_media import register_assembly
+    layout = _script_layout(db, chapter.id, relative=True, metadata_only=True)
+    mapping = {item.canonical_filename: item.canonical_filename for items in layout[2].values() for item in items}
+    register_assembly(db, chapter.id, key, "nas", xml, mapping)
     chapter.session_archived_at = utcnow_naive()
     chapter.session_sha256 = digest
     chapter.session_outdated_at = None
@@ -1909,6 +1913,9 @@ def _enqueue_archived_narrator_audit(chapter_id: str, *, notify_narrator: bool =
     # Очередь пишет своим соединением: вызываем только после фиксации проекта,
     # иначе SQLite блокирует постановку платного прогона транзакцией архивации.
     try:
+        from app.services.chapter_speech_runs import mode
+        if mode() == "local":
+            return
         from app.services.asr_audit_lifecycle import enqueue_audit
 
         enqueue_audit(chapter_id, **({"notify_narrator": False} if not notify_narrator else {}))

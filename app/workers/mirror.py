@@ -87,6 +87,8 @@ def mirror_loop(*, settings, session_factory: Callable[[], Any], background_run_
                 )
             with session_factory() as db:
                 sessions = archive_pending_chapter_sessions(db)
+                from app.services.chapter_speech_runs import dispatch_due
+                dispatch_due(session_factory)
             if sessions["archived"]:
                 logger.info("Файл проекта: положено %s, пропущено %s, пересобрано %s",
                             sessions["archived"], sessions["skipped"], sessions["rebuilt"])

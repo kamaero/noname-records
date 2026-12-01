@@ -20,6 +20,7 @@ from __future__ import annotations
 from sqlalchemy import delete, or_, select
 
 from app.db import Base
+from app.services.chapter_speech_tables import reports as speech_reports
 
 #: строки книги — по колонке book_id
 BY_BOOK = (
@@ -109,6 +110,14 @@ def purge_book_rows(db, book_id: str) -> dict[str, int]:
         or_(runs.c.entity_id == book_id, runs.c.entity_id.in_(chapter_ids))
         & runs.c.status.notin_(ACTIVE_RUN_STATUSES)
     ))
+
+    # История проверки остаётся с исходниками, но удалённая книга больше
+    # не запускает распознавание и не отправляет уведомления владельцу.
+    from sqlalchemy import inspect
+    if inspect(db.connection()).has_table(speech_reports.name):
+        db.execute(speech_reports.update().where(speech_reports.c.chapter_id.in_(chapter_ids),
+            speech_reports.c.status.in_(("available", "queued", "dispatched", "running", "waiting", "partial"))
+        ).values(status="archived", lease="", reason="chapter_removed"))
 
     for name in CARRIERS:
         run(name, _table(name).c.book_id == book_id)

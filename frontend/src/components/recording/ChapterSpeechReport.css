@@ -1,0 +1,21 @@
+.speech-report { margin-top: 20px; }
+.speech-report select { max-width: 100%; min-width: 0; min-height: 36px; padding: 6px 10px; background: var(--surface-2); color: var(--text); border: 1px solid var(--border); border-radius: var(--radius-md); }
+.speech-report .btn { white-space: normal; min-height: 36px; }
+.speech-report-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.speech-report-choice { display: flex; align-items: center; gap: 8px; min-height: 40px; margin: 8px 0; }
+.speech-report-audio { display: block; width: min(100%, 440px); margin: 12px 0; }
+.speech-report-coverage { list-style: none; padding: 0; margin: 16px 0; }
+.speech-report-coverage li { padding: 8px 0; border-bottom: 1px solid var(--border); }
+.speech-report-coverage .num { display: block; margin-top: 4px; color: var(--text-dim); font-size: 14px; }
+.speech-report-sources { padding: 0; list-style: none; }
+.speech-report-sources li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 0; }
+.speech-report-sources span { overflow-wrap: anywhere; min-width: 0; }
+.speech-report-remap { padding-top: 16px; border-top: 1px solid var(--border); }
+.speech-report-remap input { display: block; margin: 12px 0; max-width: 100%; }
+.speech-report-remap .btn { margin: 0 8px 8px 0; }
+@media (max-width: 600px) {
+  .speech-report .v2r-narrator-audit-chapter { width: 100%; }
+  .speech-report .v2r-narrator-audit-chapter select { width: 100%; }
+  .speech-report select { min-height: 40px; }
+  .speech-report-actions .btn { min-height: 40px; }
+}

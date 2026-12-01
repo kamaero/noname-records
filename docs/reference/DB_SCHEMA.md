@@ -1,10 +1,10 @@
 # Справочник схемы базы данных
 
-Получено интроспекцией `SQLAlchemy`-метаданных: импортируются `app.models` и `app.v2.models`, дальше используется `Base.metadata` (та же `Base`, что в `app/db.py`).
+Получено интроспекцией `SQLAlchemy`-метаданных: импортируются `app.models` и `app.v2.models`, используются `Base.metadata` и изолированные таблицы локальной проверки речи.
 
-Всего таблиц: **69**.
+Всего таблиц: **73**.
 
-_Сгенерировано из коммита 40e1b54._
+_Сгенерировано из коммита 7fc98ac._
 
 ## Таблицы
 
@@ -480,6 +480,51 @@ The base class of the class hierarchy.
 Индексы:
 
 - `ix_bot_uploads_user`: telegram_user_id
+
+### `chapter_speech_checks`
+
+| Колонка | Тип | Nullable | PK | FK | Умолчание |
+|---|---|---|---|---|---|
+| `clip_key` | VARCHAR(128) | нет | да |  |  |
+| `reason` | TEXT | нет |  |  | python:'' |
+| `report_id` | VARCHAR(36) | нет | да |  |  |
+| `result` | TEXT | нет |  |  |  |
+
+### `chapter_speech_decisions`
+
+| Колонка | Тип | Nullable | PK | FK | Умолчание |
+|---|---|---|---|---|---|
+| `finding_id` | VARCHAR(64) | нет | да |  |  |
+| `report_id` | VARCHAR(36) | нет | да |  |  |
+| `selected` | INTEGER | нет |  |  |  |
+| `state` | VARCHAR(20) | нет |  |  |  |
+| `updated_at` | DATETIME | нет |  |  |  |
+| `user_id` | VARCHAR(36) | нет |  |  |  |
+
+### `chapter_speech_recognition`
+
+| Колонка | Тип | Nullable | PK | FK | Умолчание |
+|---|---|---|---|---|---|
+| `id` | VARCHAR(64) | нет | да |  |  |
+| `payload` | TEXT | нет |  |  |  |
+
+### `chapter_speech_reports`
+
+| Колонка | Тип | Nullable | PK | FK | Умолчание |
+|---|---|---|---|---|---|
+| `chapter_id` | VARCHAR(36) | нет |  |  |  |
+| `created_at` | DATETIME | нет |  |  |  |
+| `id` | VARCHAR(36) | нет | да |  |  |
+| `label` | TEXT | нет |  |  |  |
+| `lease` | VARCHAR(36) | нет |  |  | python:'' |
+| `next_at` | DATETIME | нет |  |  |  |
+| `reason` | TEXT | нет |  |  | python:'' |
+| `snapshot` | TEXT | нет |  |  |  |
+| `status` | VARCHAR(20) | нет |  |  |  |
+
+Индексы:
+
+- `ix_chapter_speech_reports_chapter_id`: chapter_id
 
 ### `character_budget_snapshot` — `app.models.CharacterBudgetSnapshot`
 
@@ -1573,3 +1618,4 @@ A word the author has waved off: «ударение тут не нужно, ег
 | `0070_narrator_correction_mode` | Новые полные пересъёмки не переосмысляют исторические короткие фиксы. | `0070_narrator_correction_mode.py` |
 | `0071_ambient_pairs` | Готовые варианты сцен не меняют прежние треки ElevenLabs. | `0071_ambient_pairs.py` |
 | `0072_recording_due_asap` | Роль можно отслеживать без календарной даты сдачи. | `0072_recording_due_asap.py` |
+| `0073_chapter_speech_audit` | Отчёты привязаны к сохранённой ревизии главы. | `0073_chapter_speech_audit.py` |

@@ -2,9 +2,9 @@
 
 Список получен через интроспекцию реального приложения — импортируется `app.main:app` и обходится `app.routes` (только `fastapi.routing.APIRoute`). Колонка «Обработчик» — модуль и имя функции, «Описание» — первая строка docstring обработчика, если она есть.
 
-Всего маршрутов: **185**, групп: **38**.
+Всего маршрутов: **193**, групп: **38**.
 
-_Сгенерировано из коммита 39db22d._
+_Сгенерировано из коммита 7fc98ac._
 
 ## `/` (1)
 
@@ -175,7 +175,7 @@ _Сгенерировано из коммита 39db22d._
 |---|---|---|---|
 | GET | `/api/v2/authors/{author_id}/cast-discrepancies` | `app.v2.api:api_v2_cast_discrepancies` | `GET /api/v2/authors/{id}/cast-discrepancies` — где у персонажа цикла разные актёры. |
 
-## `/api/v2/books` (52)
+## `/api/v2/books` (53)
 
 | Методы | Путь | Обработчик | Описание |
 |---|---|---|---|
@@ -213,6 +213,7 @@ _Сгенерировано из коммита 39db22d._
 | GET | `/api/v2/books/{book_id}/progress` | `app.v2.api:api_v2_progress` |  |
 | POST | `/api/v2/books/{book_id}/publish` | `app.v2.api:api_v2_publish` | `POST /api/v2/books/{book_id}/publish` — approved chapters to the actors. |
 | GET | `/api/v2/books/{book_id}/recording` | `app.v2.api:api_v2_book_recording` | Сколько ролей записано в каждой главе книги — и какие главы можно забирать. |
+| GET | `/api/v2/books/{book_id}/role-progress` | `app.v2.api:api_v2_role_progress` |  |
 | GET | `/api/v2/books/{book_id}/role-script` | `app.v2.api:api_v2_role_script` | Every line of one role across the book, with the paragraphs around it. |
 | GET | `/api/v2/books/{book_id}/role-script.pdf` | `app.v2.api:api_v2_role_script_pdf` | Сценарий роли в PDF. Большая роль — сотни страниц; ручка синхронная, сайт не стоит. |
 | GET | `/api/v2/books/{book_id}/role-script.txt` | `app.v2.api:api_v2_role_script_txt` | Сценарий роли текстом. Синхронная ручка — FastAPI ведёт её в пуле потоков. |
@@ -232,7 +233,7 @@ _Сгенерировано из коммита 39db22d._
 | POST | `/api/v2/books/{book_id}/unpublish` | `app.v2.api:api_v2_unpublish` |  |
 | POST | `/api/v2/books/{book_id}/voiced` | `app.v2.lifecycle_api:api_v2_book_voiced` |  |
 
-## `/api/v2/chapters` (29)
+## `/api/v2/chapters` (36)
 
 | Методы | Путь | Обработчик | Описание |
 |---|---|---|---|
@@ -259,6 +260,13 @@ _Сгенерировано из коммита 39db22d._
 | GET | `/api/v2/chapters/{chapter_id}/soundtrack/credits` | `app.v2.soundtrack_api:api_v2_soundtrack_credits` |  |
 | GET | `/api/v2/chapters/{chapter_id}/soundtrack/search` | `app.v2.soundtrack_api:api_v2_soundtrack_search` |  |
 | GET | `/api/v2/chapters/{chapter_id}/source` | `app.v2.api:api_v2_chapter_source` | The chapter's original text, blocked to line up with the script pane. |
+| GET | `/api/v2/chapters/{chapter_id}/speech-reports` | `app.v2.chapter_speech_api:index` |  |
+| POST | `/api/v2/chapters/{chapter_id}/speech-reports` | `app.v2.chapter_speech_api:start` |  |
+| GET | `/api/v2/chapters/{chapter_id}/speech-reports/{rid}` | `app.v2.chapter_speech_api:detail` |  |
+| GET | `/api/v2/chapters/{chapter_id}/speech-reports/{rid}/audio/{clip_key}` | `app.v2.chapter_speech_api:excerpt` |  |
+| POST | `/api/v2/chapters/{chapter_id}/speech-reports/{rid}/decisions` | `app.v2.chapter_speech_api:decide` |  |
+| GET | `/api/v2/chapters/{chapter_id}/speech-reports/{rid}/markers` | `app.v2.chapter_speech_api:download` |  |
+| POST | `/api/v2/chapters/{chapter_id}/speech-reports/{rid}/remap` | `app.v2.chapter_speech_api:remap` |  |
 | POST | `/api/v2/chapters/{chapter_id}/verify` | `app.v2.api:api_v2_chapter_verify` | Сверить главу по кнопке. Ответ — сразу, работа — в фоне. |
 | POST | `/api/v2/chapters/{chapter_id}/youtube/download` | `app.v2.youtube_api:download` |  |
 | GET | `/api/v2/chapters/{chapter_id}/youtube/jobs` | `app.v2.youtube_api:jobs` |  |
