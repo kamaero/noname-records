@@ -3,8 +3,7 @@
 Человек — это `from.id`, его ставит Telegram. Учётка — только по привязке строки белого
 списка или по логину `tg_<id>`, который заводит импорт голосов. Сверки по имени здесь нет
 нарочно (в отличие от входа через виджет): бот выдаёт пароль, и тёзка с привязкой «по
-имени» получил бы чужую учётку, а хозяин остался бы без пароля. Бот учёток не заводит и
-не привязывает. Вызывающий коммитит базу и отправляет ответы.
+имени» получил бы чужую учётку. Нового диктора создаём по решению владельца. Вызывающий коммитит базу и отправляет ответы.
 """
 from __future__ import annotations
 
@@ -13,7 +12,7 @@ import html
 from dataclasses import dataclass, field
 from datetime import datetime
 
-from app.models import TelegramAuthAccount, User, UserRole
+from app.models import BotContact, TelegramAuthAccount, User, UserRole
 from app.config import settings
 from app.services.studio_calendar import studio_timezone
 from app.services.bot_out import DD_PREFIX, DL_PREFIX, DX_PREFIX, Outgoing, send as _send
@@ -39,9 +38,23 @@ STALE = "This button has expired. Select Login and password again."
 TOO_OFTEN = "Too many requests. Try again in an hour."
 ONLY_THIS = ("I send assignments and provide website access. Commands: /status for your roles, auditions and deadlines; "
              "/help for how we work.")
-ASK_NAME = "What is your name? Enter your surname followed by your given name, for example: Smith Alex."
+ASK_NAME = "What is your name? The owner will review your request. Enter your surname followed by your given name, for example: Smith Alex."
 ASK_AGAIN = "I could not read that name. Enter your surname followed by your given name, for example: Smith Alex."
 INTRO_STALE = "Open the invitation link again; this question has expired."
+
+REQUEST_TITLE = "Access request"
+SIMILAR = "Similar accounts — "
+CAST = "Cast matches — "
+PENDING = "Your request is waiting for the owner."
+CLOSED = "Access is closed."
+APPROVE = "Approve"
+DECLINE = "Decline"
+APPROVED = "Access approved for "
+DECLINED = "Request declined for "
+CHANGED = "Access has changed. Check the account on the website."
+ALREADY = "This request has already been resolved."
+EMPTY = "No pending requests."
+UNAVAILABLE = "Access requests are temporarily unavailable."
 
 HOW_BUTTON = "ℹ️ How we work"
 WELCOME = (
@@ -163,20 +176,64 @@ def _introduce(db, chat_id, tid: str, text: str, now: datetime) -> list[Outgoing
     name = bot_intro.clean_name(text)
     if not name:
         return [_send(chat_id, ASK_AGAIN)]
-    made = bot_intro.create_dictor(db, tid, name, now=now)
-    out = [_send(chat_id, f"Ready, {name}! Sign in: {studio.site_host()} → Sign in with Telegram.", KEYBOARD),
-           _send(chat_id, WELCOME, KEYBOARD, html_mode=True),
-           Outgoing("enqueue_intro", {"telegram_user_id": tid})]
     owner = str(settings.owner_telegram_id or "").strip()
-    notes = []
-    if made["twins"]:
-        notes.append(f"similar accounts: {', '.join(made['twins'])} — merge them on the Users page if they belong to the same person")
-    if made["cast"]:
-        roles = "; ".join(f"{m['role']} («{m['book']}»)" for m in made["cast"])
-        notes.append(f"name found in the cast: {roles} — these roles now belong to the new account")
-    if notes and owner:
-        out.append(_send(owner, f"Bot: introduced as {name} (account tg_{tid}). " + ". ".join(notes) + "."))
-    return out
+    if not owner.isdecimal():
+        return [_send(chat_id, UNAVAILABLE, NO_KEYBOARD)]
+    if not bot_intro.record_request(db, tid, name, now):
+        return [_send(chat_id, _request_status(db, bot_intro.request_for(db, tid)), NO_KEYBOARD)]
+    request = bot_intro.request_for(db, tid)
+    return [_request_card(db, owner, request), _send(chat_id, PENDING, NO_KEYBOARD)]
+
+
+def _request_status(db, request):
+    return CLOSED if bot_intro.decision_for(db, request) else PENDING
+
+
+def _request_card(db, owner, request):
+    tid = request.entity_id
+    name = bot_intro.requested_name(request)
+    contact = db.get(BotContact, tid)
+    username = f" @{contact.username}" if contact and contact.username else ""
+    lines = [REQUEST_TITLE, name, f"Telegram ID {tid}{username}"]
+    twins = bot_intro.namesakes(db, name)
+    if twins:
+        lines.append(SIMILAR + ", ".join(twins))
+    cast = bot_intro.cast_matches(db, name)
+    if cast:
+        lines.append(CAST + ", ".join(f"{m['role']} ({m['book']})" for m in cast))
+    buttons = [[{"text": label, "callback_data": f"intro:{choice}:{request.id}"}
+                for label, choice in ((APPROVE, "yes"), (DECLINE, "no"))]]
+    return _send(owner, "\n".join(lines)[:3500], {"inline_keyboard": buttons})
+
+
+def _decide_intro(db, owner: str, data: str, now: datetime):
+    from app.models import AuditLog
+
+    parts = data.split(":")
+    if len(parts) != 3:
+        return []
+    _, choice, key = parts
+    request = db.get(AuditLog, key)
+    if choice not in ("yes", "no") or not request or request.entity_type != bot_intro.REQUEST_TYPE:
+        return []
+    tid = request.entity_id
+    action = "approved" if choice == "yes" else "declined"
+    if not bot_intro.may_introduce(db, tid):
+        action = "superseded"
+    if not bot_intro.record_decision(db, request, action, owner, now):
+        return [_send(owner, ALREADY)]
+    if action == "superseded":
+        return [_send(owner, CHANGED)]
+    name = bot_intro.requested_name(request)
+    if action == "declined":
+        return [_send(owner, DECLINED + name), _send(tid, CLOSED, NO_KEYBOARD)]
+    bot_intro.create_dictor(db, tid, name, now=now)
+    return [
+        _send(owner, APPROVED + name),
+        _send(tid, f"Ready, {name}! Sign in: {studio.site_host()} → Sign in with Telegram.", KEYBOARD),
+        _send(tid, WELCOME, KEYBOARD, html_mode=True),
+        Outgoing("enqueue_intro", {"telegram_user_id": tid}),
+    ]
 
 
 def _bc_cancel_row(bc_id: str) -> list[dict]:
@@ -347,6 +404,11 @@ def handle_update(db, update: dict, *, now: datetime) -> list[Outgoing]:
         bot_contacts.touch(db, press.get("from") or {}, now=now)
         out = [Outgoing("answerCallbackQuery", {"callback_query_id": press.get("id")})]
         data = str(press.get("data") or "")
+        if data.startswith("intro:"):
+            owner = str(settings.owner_telegram_id or "").strip()
+            if owner.isdecimal() and tid == owner == str(chat_id):
+                out.extend(_decide_intro(db, owner, data, now))
+            return out
         if data.startswith(BC_PREFIX):
             kind, _ = _person(db, tid)
             if kind != "admin":
@@ -453,6 +515,13 @@ def handle_update(db, update: dict, *, now: datetime) -> list[Outgoing]:
     # Уже отправленная клавиатура остаётся рабочей после обновления языка интерфейса.
     text = LEGACY_BUTTONS.get(text, text)
     kind, user = _person(db, tid)
+    if text == "/requests" and tid.isdecimal() and tid == str(chat_id) == str(settings.owner_telegram_id).strip():
+        request = bot_intro.oldest_pending(db)
+        return [_request_card(db, tid, request) if request else _send(tid, EMPTY)]
+    if kind == "none":
+        request = bot_intro.request_for(db, tid)
+        if request is not None:
+            return [_send(chat_id, _request_status(db, request), NO_KEYBOARD)]
     roles = _roles(db, tid, user) if kind != "none" else set()
     keyboard = _keyboard(kind, roles)
 

@@ -10,6 +10,7 @@ from app.config import settings
 from app.db import SessionLocal
 from app.models import TelegramAuthAccount, User, UserRole
 from app.rate_limit import limiter
+from app.services.bot_intro import request_for
 from app.services.login_identity import account_can_sign_in, resolve_telegram_user
 
 logger = logging.getLogger(__name__)
@@ -158,6 +159,10 @@ def register_auth_routes(
                     first_name or "",
                     request.client.host if request.client else "",
                 )
+                return _login_error_redirect("not_whitelisted", setup_missing=needs_password_setup_cb())
+            # Старое разрешение без привязки позволяет виджету создать учётку.
+            # Если человек уже подал заявку в боте, связь создаёт только решение владельца.
+            if not account.user_id and request_for(db, str(id)) is not None:
                 return _login_error_redirect("not_whitelisted", setup_missing=needs_password_setup_cb())
             access_scope = (account.access_scope or "").strip() or "full"
             # The whitelist says whether this identity may come in; the account it is

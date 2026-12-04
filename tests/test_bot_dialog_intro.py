@@ -49,13 +49,70 @@ def test_plain_start_does_not_ask(db):
     assert "not open yet" in _texts(out)[0] and db.query(BotIntro).count() == 0
 
 
-def test_a_good_answer_makes_the_account_and_queues_the_followup(db):
+def _press(db, data, tid=None, chat_id=None):
+    tid = tid or settings.owner_telegram_id
+    return handle_update(db, {"callback_query": {"id": "p", "data": data, "from": {"id": int(tid)},
+        "message": {"chat": {"id": int(chat_id or tid), "type": "private"}}}}, now=NOW)
+
+
+def _submit(db):
     handle_update(db, _msg("/start dictor"), now=NOW)
-    out = handle_update(db, _msg("ветрова ольга"), now=NOW + timedelta(minutes=1))
-    assert "Ready, Ветрова Ольга" in _texts(out)[0]
-    assert out[0].payload["reply_markup"]["keyboard"]
+    update = _msg("Sample Actor")
+    update["message"]["from"]["username"] = "sample_actor"
+    out = handle_update(db, update, now=NOW)
+    db.commit()
+    card = next(o.payload for o in out if o.payload.get("chat_id") == settings.owner_telegram_id)
+    assert "Sample Actor" in card["text"] and "42" in card["text"] and "@sample_actor" in card["text"]
+    assert db.query(User).count() == db.query(TelegramAuthAccount).count() == 0
+    assert all(o.method == "sendMessage" for o in out)
+    assert handle_update(db, _msg("/requests", settings.owner_telegram_id), now=NOW)[0].payload == card
+    return [b["callback_data"] for b in card["reply_markup"]["inline_keyboard"][0]]
+
+
+def test_only_owner_in_private_chat_can_approve_once(db):
+    from app.services.bot_dialog import BUTTON_TEXT, PENDING, WELCOME
+    yes, no = _submit(db)
+    for text in ("/start dictor", "Another Name", BUTTON_TEXT):
+        assert _texts(handle_update(db, _msg(text), now=NOW)) == [PENDING]
+    for tid, chat in (("42", "42"), ("42", settings.owner_telegram_id), (settings.owner_telegram_id, "42")):
+        assert len(_press(db, yes, tid, chat)) == 1
+        assert db.query(User).count() == db.query(TelegramAuthAccount).count() == 0
+    out = _press(db, yes)
+    db.commit()
+    assert WELCOME in _texts(out)
     assert [o.payload for o in out if o.method == "enqueue_intro"] == [{"telegram_user_id": "42"}]
-    assert db.query(User).filter_by(login="tg_42").one().display_name == "Ветрова Ольга"
+    user = db.query(User).filter_by(login="tg_42").one()
+    assert user.display_name == "Sample Actor" and db.query(TelegramAuthAccount).one().user_id == user.id
+    assert all(o.method != "enqueue_intro" for o in _press(db, no) + _press(db, yes))
+    assert db.query(User).count() == 1 and bot_intro.oldest_pending(db) is None
+
+
+def test_decline_survives_restart_and_old_approve(db):
+    from app.services.bot_dialog import BUTTON_TEXT, CLOSED
+    yes, no = _submit(db)
+    _press(db, no)
+    db.commit()
+    db.expire_all()
+    _press(db, yes)
+    for text in ("/start dictor", "Sample Actor", BUTTON_TEXT):
+        assert _texts(handle_update(db, _msg(text), now=NOW)) == [CLOSED]
+    assert db.query(User).count() == db.query(TelegramAuthAccount).count() == 0
+
+
+def test_approval_preserves_access_revoked_while_pending(db):
+    yes, _ = _submit(db)
+    db.add(TelegramAuthAccount(telegram_user_id="42", is_active="false", role="dictor"))
+    db.commit()
+    _press(db, yes)
+    assert db.query(User).count() == 0 and db.query(TelegramAuthAccount).one().is_active == "false"
+
+
+def test_absent_owner_keeps_access_closed(db, monkeypatch):
+    monkeypatch.setattr(settings, "owner_telegram_id", "")
+    handle_update(db, _msg("/start dictor"), now=NOW)
+    out = handle_update(db, _msg("Sample Actor"), now=NOW)
+    assert db.query(User).count() == db.query(TelegramAuthAccount).count() == 0
+    assert len(out) == 1 and bot_intro.oldest_pending(db) is None
 
 
 def test_a_bad_answer_asks_again_and_makes_nothing(db):
@@ -96,7 +153,7 @@ def test_a_namesake_goes_to_the_owner(db):
     handle_update(db, _msg("/start dictor"), now=NOW)
     out = handle_update(db, _msg("Ветрова Ольга"), now=NOW)
     to_owner = [o.payload["text"] for o in out if o.method == "sendMessage" and o.payload["chat_id"] == "900000100"]
-    assert len(to_owner) == 1 and "similar accounts" in to_owner[0] and "Ольга Ветрова" in to_owner[0]
+    assert len(to_owner) == 1 and "Similar accounts" in to_owner[0] and "Ольга Ветрова" in to_owner[0]
 
 
 def _book_with_cast(db, actor="Ветрова Ольга", narrator=""):
@@ -116,10 +173,3 @@ def test_a_cast_match_goes_to_the_owner(db):
     out = handle_update(db, _msg("Ольга Ветрова"), now=NOW)
     to_owner = [o.payload["text"] for o in out if o.method == "sendMessage" and o.payload["chat_id"] == "900000100"]
     assert len(to_owner) == 1 and "Дгарнин" in to_owner[0] and "Карта" in to_owner[0]
-
-
-def test_no_match_sends_nothing_to_the_owner(db):
-    _book_with_cast(db, actor="Иванов Пётр")
-    handle_update(db, _msg("/start dictor"), now=NOW)
-    out = handle_update(db, _msg("Ветрова Ольга"), now=NOW)
-    assert [o for o in out if o.method == "sendMessage" and o.payload["chat_id"] == "900000100"] == []

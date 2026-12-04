@@ -9,7 +9,7 @@ export function inviteText(bot: string, studio: string, role?: { role: string; b
     about +
     "Our workspace has your roles, scripts and recording uploads. Open our bot and press Start:\n" +
     `https://t.me/${bot}?start=dictor\n\n` +
-    "The bot will confirm that it can reach you and send a link to the site. Sign in with Telegram; no password is needed. " +
+    "If you are new to the studio, the bot will ask for your name. Once the owner approves, it will send you the sign-in link. Sign in with Telegram; no password is needed. " +
     "If Telegram sign-in does not work, press the bot's 🔑 Username and password button.\n\n" +
     "The bot will also send casting confirmations and lines to record again."
   );

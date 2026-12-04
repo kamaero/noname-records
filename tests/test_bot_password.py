@@ -79,3 +79,39 @@ def test_the_bot_password_signs_in_and_telegram_login_still_works(factory, monke
     assert by_password.headers["location"] == "/app/books"
     by_telegram = api.post("/auth/telegram", data={"id": "42", "auth_date": "1", "hash": "x", "first_name": "Ольга"})
     assert by_telegram.headers["location"] == "/app/books"
+
+
+@pytest.mark.parametrize("existing_permission", [True, False])
+def test_telegram_login_requires_approved_intro(factory, monkeypatch, existing_permission):
+    from app.config import settings
+    from app.services.bot_dialog import handle_update
+    monkeypatch.setattr(settings, "owner_telegram_id", "901")
+    applicant = {"id": 42}
+    chat = {"type": "private", "id": 42}
+    with factory() as db:
+        if existing_permission:
+            db.add(TelegramAuthAccount(telegram_user_id="42", role="dictor", is_active="true"))
+            db.commit()
+        for text in ("/start dictor", "Sample Actor"):
+            out = handle_update(db, {"message": {"chat": chat, "from": applicant, "text": text}}, now=NOW)
+            db.commit()
+        card = next(o.payload for o in out if o.payload.get("chat_id") == "901")
+        approve = card["reply_markup"]["inline_keyboard"][0][0]["callback_data"]
+    api = _login_client(factory, monkeypatch)
+    payload = {"id": "42", "auth_date": "1", "hash": "x"}
+    denied = api.post("/auth/telegram", data=payload)
+    assert "not_whitelisted" in denied.headers["location"] and "session" not in api.cookies
+    with factory() as db:
+        handle_update(db, {"callback_query": {"id": "p", "data": approve, "from": {"id": 901},
+            "message": {"chat": {"type": "private", "id": 901}}}}, now=NOW)
+        db.commit()
+    assert api.post("/auth/telegram", data=payload).headers["location"] == "/app/books"
+    assert "session" in api.cookies
+
+    from app.services.bot_dialog import BUTTON_TEXT
+    with factory() as db:
+        out = handle_update(db, {"message": {"chat": chat, "from": applicant, "text": BUTTON_TEXT}}, now=NOW)
+        db.commit()
+        assert db.query(TelegramAuthAccount).count() == 1
+        assert db.query(AuditLog).filter_by(action=BOT_PASSWORD_ACTION).count() == 1
+        assert out[0].payload["chat_id"] == 42 and "tg_42" in out[0].payload["text"]

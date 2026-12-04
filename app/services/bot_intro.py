@@ -1,16 +1,15 @@
-"""Знакомство в боте: человек сам называет фамилию и имя, бот заводит учётку диктора.
-
-Решения владельца (01.10): имя принимается сразу, без проверки; представиться может любой,
-кто пришёл по ссылке-приглашению. Учётка — такая же, какую заводит импорт голосов
-(`tg_<id>` + привязка телеграма), поэтому импорт и бот друг другу не мешают. Чужие учётки
-не трогаются никогда: совпадение имени — повод написать владельцу, а не привязать.
-"""
+"""Заявка на доступ по приглашению. Только решение владельца разрешает создать учётку."""
 from __future__ import annotations
 
+import json
 import re
+import uuid
 from datetime import datetime, timedelta
 
-from app.models import BotIntro, ScriptBook, TelegramAuthAccount, User
+from sqlalchemy.dialects.sqlite import insert
+from sqlalchemy.orm import aliased
+
+from app.models import AuditLog, BotIntro, ScriptBook, TelegramAuthAccount, User
 from app.services.login_identity import TELEGRAM_PASSWORD_HASH
 from app.services.telegram import names_match
 from app.services.user_admin import TELEGRAM_LOGIN_PREFIX, attach_telegram, create_user
@@ -22,7 +21,7 @@ INTRO_TTL = timedelta(days=1)
 VOICES_JSON = "/tmp/noname-voices.json"
 VOICES_WORKDIR = "/tmp/noname-voices-import"
 NAME_MAX = 60
-ASK_FIRST = (f"Hello. This is the {studio.name()} bot. To open website access, please enter your surname "
+ASK_FIRST = (f"Hello. This is the {studio.name()} bot. To request access from the studio owner, please enter your surname "
              "followed by your given name, for example: Smith Alex.")
 
 # Слово — буквы любого алфавита, внутри можно дефис или апостроф: «Римский-Корсаков», «O'Brien».
@@ -43,17 +42,14 @@ def _login(telegram_user_id: str) -> str:
 
 
 def may_introduce(db, telegram_user_id: str) -> bool:
-    """Нет учётки `tg_<id>`, и строки белого списка нет — или она активна и ни к кому не
-    привязана. Выключенную строку выключили нарочно, привязанная — уже чья-то."""
+    """Действующее разрешение без учётки можно привязать после проверки владельцем."""
     tid = str(telegram_user_id or "").strip()
     if not tid.isdigit():
         return False
     if db.query(User).filter(User.login == _login(tid)).first() is not None:
         return False
     row = db.query(TelegramAuthAccount).filter(TelegramAuthAccount.telegram_user_id == tid).one_or_none()
-    if row is None:
-        return True
-    return str(row.is_active or "") == "true" and not str(row.user_id or "").strip()
+    return row is None or (row.is_active == "true" and not str(row.user_id or "").strip())
 
 
 def ask(db, telegram_user_id: str, *, now: datetime) -> None:
@@ -75,8 +71,7 @@ def cast_matches(db, name: str) -> list[dict]:
     """Где в книгах стоит это имя: роли каста и рассказчик. `[{"book_id", "book", "role"}]`.
 
     Права диктора в системе идут по имени («Мои роли», назначения, письма о касте), поэтому
-    владелец должен знать, чьи роли получил назвавшийся (решение владельца 01.10: пускать
-    сразу и писать ему)."""
+    владелец проверяет совпадения до выдачи доступа."""
     from app.models import BookBudget, Character
     from app.v2.cast_ops import parse_actor_name
 
@@ -93,15 +88,64 @@ def cast_matches(db, name: str) -> list[dict]:
     return found
 
 
-def create_dictor(db, telegram_user_id: str, name: str, *, now: datetime) -> dict:
-    """Учётка диктора как у импорта голосов. `twins` — живые учётки с похожим именем,
-    `cast` — роли и рассказчик в книгах, совпавшие по имени (см. `cast_matches`)."""
-    tid = str(telegram_user_id).strip()
-    twins = sorted({
+def namesakes(db, name: str) -> list[str]:
+    return sorted({
         str(user.display_name or "")
         for user in db.query(User).filter(User.is_active == "true").all()
         if names_match(str(user.display_name or ""), name)
     })
+
+
+# У заявки и решения разные ключи. UNIQUE по id сохраняет первое имя и первое
+# решение при повторной доставке Telegram, а откат создания учётки отменяет и решение.
+REQUEST_TYPE = "bot_access_request"
+_DECISION = "bot_access_decision"
+
+
+def _event_id(kind: str, subject: str) -> str:
+    return str(uuid.uuid5(uuid.NAMESPACE_URL, f"{kind}/{subject}"))
+
+
+def request_for(db, tid: str):
+    return db.get(AuditLog, _event_id(REQUEST_TYPE, tid))
+
+
+def record_request(db, tid: str, name: str, now: datetime) -> bool:
+    result = db.execute(insert(AuditLog).values(
+        id=_event_id(REQUEST_TYPE, tid), entity_type=REQUEST_TYPE, entity_id=tid,
+        action="requested", created_at=now, payload_json=json.dumps({"name": name}, ensure_ascii=False),
+    ).on_conflict_do_nothing(index_elements=["id"]))
+    return result.rowcount == 1
+
+
+def decision_for(db, request):
+    return db.get(AuditLog, _event_id(_DECISION, request.id))
+
+
+def record_decision(db, request, action: str, owner: str, now: datetime) -> bool:
+    result = db.execute(insert(AuditLog).values(
+        id=_event_id(_DECISION, request.id), entity_type=_DECISION, entity_id=request.id,
+        action=action, created_at=now, payload_json=json.dumps({"owner_telegram_id": owner}),
+    ).on_conflict_do_nothing(index_elements=["id"]))
+    return result.rowcount == 1
+
+
+def oldest_pending(db):
+    decision = aliased(AuditLog)
+    resolved = db.query(decision.id).filter(decision.entity_type == _DECISION,
+                                            decision.entity_id == AuditLog.id).exists()
+    return (db.query(AuditLog).filter(AuditLog.entity_type == REQUEST_TYPE, ~resolved)
+            .order_by(AuditLog.created_at, AuditLog.id).first())
+
+
+def requested_name(request) -> str:
+    return json.loads(request.payload_json)["name"]
+
+
+def create_dictor(db, telegram_user_id: str, name: str, *, now: datetime) -> dict:
+    """Создаём отдельную учётку, даже если у другого человека такое же имя."""
+    tid = str(telegram_user_id).strip()
+    twins = namesakes(db, name)
     cast = cast_matches(db, name)
     made = create_user(db, display_name=name, roles=["dictor"], login=_login(tid),
                        password_hash=TELEGRAM_PASSWORD_HASH)

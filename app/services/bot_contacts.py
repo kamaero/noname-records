@@ -64,7 +64,7 @@ def summary(db, *, contacts: list[BotContact], since: datetime) -> str:
     if known:
         parts.append('New contacts:\n' + "\n".join(f"• {name}" for name in sorted(known)))
     if unknown:
-        parts.append('Without an account — identify them?\n' + "\n".join(f"• {line}" for line in unknown))
+        parts.append('Contacted the bot without an account\n' + "\n".join(f"• {line}" for line in unknown))
     if passwords:
         parts.append('Passwords issued:\n' + "\n".join(f"• {name}" + (f" ×{n}" if n > 1 else "")
                                                 for name, n in sorted(passwords.items())))
