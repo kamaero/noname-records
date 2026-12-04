@@ -58,15 +58,32 @@ def _press(db, data, tid=None, chat_id=None):
 def _submit(db):
     handle_update(db, _msg("/start dictor"), now=NOW)
     update = _msg("Sample Actor")
+    update["message"]["from"]["first_name"] = "Sample @impostor"
     update["message"]["from"]["username"] = "sample_actor"
     out = handle_update(db, update, now=NOW)
     db.commit()
     card = next(o.payload for o in out if o.payload.get("chat_id") == settings.owner_telegram_id)
-    assert "Sample Actor" in card["text"] and "42" in card["text"] and "@sample_actor" in card["text"]
+    assert "Sample Actor" in card["text"] and "42" not in card["text"]
+    assert "Profile name · Sample @impostor\nTelegram username · @sample_actor" in card["text"]
     assert db.query(User).count() == db.query(TelegramAuthAccount).count() == 0
     assert all(o.method == "sendMessage" for o in out)
     assert handle_update(db, _msg("/requests", settings.owner_telegram_id), now=NOW)[0].payload == card
     return [b["callback_data"] for b in card["reply_markup"]["inline_keyboard"][0]]
+
+
+def test_removed_alias_is_not_shown_in_pending_card_or_report(db):
+    from app.services import bot_contacts
+    from app.models import BotContact
+
+    _submit(db)
+    update = _msg("/start")
+    update["message"]["from"]["first_name"] = "Sample\n@impostor"
+    handle_update(db, update, now=NOW)
+    card = handle_update(db, _msg("/requests", settings.owner_telegram_id), now=NOW)[0]
+    report = bot_contacts.summary(db, contacts=[db.get(BotContact, "42")], since=NOW)
+    for text in (card.payload["text"], report):
+        assert "Profile name · Sample @impostor\nTelegram username · not set" in text
+        assert "@sample_actor" not in text and "42" not in text
 
 
 def test_only_owner_in_private_chat_can_approve_once(db):

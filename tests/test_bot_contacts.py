@@ -78,9 +78,10 @@ def test_the_report_names_known_and_unknown_people(db):
     sent = _report(db, now=NOW + timedelta(minutes=31))
     assert [chat for chat, _ in sent] == ["900000100"]
     text = sent[0][1]
+    assert "795" not in text and "999" not in text
     assert "Рябова Дарья" in text
-    assert "Лана Ро @lanaro_voice (id 795)" in text
-    assert "Кто-то @stranger (id 999)" in text
+    assert "Profile name · Лана Ро\nTelegram username · @lanaro_voice" in text
+    assert "Profile name · Кто-то\nTelegram username · @stranger" in text
 
 
 def test_nothing_new_means_no_report_and_each_contact_is_reported_once(db):

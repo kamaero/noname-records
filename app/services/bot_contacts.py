@@ -2,7 +2,7 @@
 
 Бот записывает каждого, кто ему пишет или жмёт кнопку (`touch`), — без текстов. Сводка
 (`report_pass`, из прохода по таймеру) называет новых: с учёткой — по имени в системе, без
-учётки — как назван в Telegram, с @username и id, и из базы голосов ли он; плюс кто брал
+учётки — как назван в Telegram, с @username, если он задан; плюс кто брал
 пароль (повторы подсвечены — признак проблем со входом). Нового нет — молчит.
 """
 from __future__ import annotations
@@ -45,17 +45,19 @@ def _account_name(db, tid: str) -> str:
     return str(user.display_name or "") if user is not None and str(user.is_active or "") == "true" else ""
 
 
-def _unknown_line(row: BotContact) -> str:
-    who = row.tg_name or 'unnamed'
-    at = f" @{row.username}" if row.username else ""
-    return f"{who}{at} (id {row.telegram_user_id})"
+def profile_label(contact: BotContact | None) -> str:
+    """Отображаем профиль из последнего сообщения: ник пользователь может сменить или снять."""
+    # Имя может содержать @ и переводы строк. Оставляем его в собственном поле.
+    name = " ".join((contact.tg_name or "").split()) if contact else ""
+    username = f"@{contact.username}" if contact and contact.username else "not set"
+    return f"Profile name · {name or 'unnamed'}\nTelegram username · {username}"
 
 
 def summary(db, *, contacts: list[BotContact], since: datetime) -> str:
     known, unknown = [], []
     for row in contacts:
         name = _account_name(db, row.telegram_user_id)
-        (known if name else unknown).append(name or _unknown_line(row))
+        (known if name else unknown).append(name or profile_label(row))
     passwords = Counter(
         getattr(db.get(User, a.user_id), "display_name", a.user_id)
         for a in db.query(AuditLog).filter(AuditLog.action == "password_issued_by_bot", AuditLog.created_at > since).all()

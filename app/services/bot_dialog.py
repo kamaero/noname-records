@@ -193,8 +193,7 @@ def _request_card(db, owner, request):
     tid = request.entity_id
     name = bot_intro.requested_name(request)
     contact = db.get(BotContact, tid)
-    username = f" @{contact.username}" if contact and contact.username else ""
-    lines = [REQUEST_TITLE, name, f"Telegram ID {tid}{username}"]
+    lines = [REQUEST_TITLE, name, bot_contacts.profile_label(contact)]
     twins = bot_intro.namesakes(db, name)
     if twins:
         lines.append(SIMILAR + ", ".join(twins))
