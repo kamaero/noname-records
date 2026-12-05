@@ -129,6 +129,14 @@ def cast_role_vote(db, *, character: Character, voter_uid: str, voter_name: str,
 
     rows = db.query(RoleVote).filter(RoleVote.character_id == character.id).all()
     decided, by_whom = _winner(rows)
+    if decided != was and was:
+        from app.models import ScriptChapter
+        from app.services.role_deadlines import wanted_chapters
+        # Старый архив ждёт явного сигнала при смене каста без новой загрузки.
+        db.query(ScriptChapter).filter(ScriptChapter.book_id == character.book_id,
+            ScriptChapter.session_archived_at.isnot(None), ScriptChapter.released_at.is_(None),
+            ScriptChapter.chapter_index.in_(wanted_chapters(db, character))).update(
+                {ScriptChapter.session_outdated_at: utcnow_naive()}, synchronize_session="fetch")
     character.actor_name = decided
     character.updated_at = utcnow_naive()
 

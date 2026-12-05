@@ -40,7 +40,7 @@ def studio(monkeypatch):
 
 def take(db, id, **changes):
     fields = dict(id=id, role_book_id='book', book_code='SN', chapter='Chapter 1',
-                  role='Speaker', role_ref='character:speaker', kind='take',
+                  role='Speaker', role_ref='character:speaker', actor_name='Sample Actor', kind='take',
                   original_filename='same.wav', canonical_filename='', stored_key='private/not-returned.wav',
                   mime_type='audio/wav', size_bytes=10, md5='a' * 32, mirrored_at=STAMP, mirror_state='ok')
     fields.update(changes)

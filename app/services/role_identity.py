@@ -137,12 +137,12 @@ class BookRoles:
         return "system_narrator" if self.is_narrator(name, role_ref) else "character"
 
 
-def book_roles(db, book_id: str) -> BookRoles:
+def book_roles(db, book_id: str, *, with_cast=False) -> BookRoles:
     from app.models import Character, ScriptBook
     books = db.query(ScriptBook).all()
     book = next((item for item in books if str(item.id) == str(book_id or "")), None)
     typed = getattr(book, "role_identity_mode", LEGACY) == TYPED
-    characters = tuple(db.query(Character).filter(Character.book_id == str(book_id or "")).all()) if typed else ()
+    characters = tuple(db.query(Character).filter(Character.book_id == str(book_id or "")).all()) if typed or with_cast else ()
     from app.services.audio_naming import book_token
     from app.services.audio_uploads import derive_book_code
     code = book_token(derive_book_code(str(getattr(book, "title", "") or ""))) if book is not None else ""
@@ -153,10 +153,10 @@ def book_roles(db, book_id: str) -> BookRoles:
     return BookRoles(typed, characters, book, code, unique)
 
 
-def chapter_roles(db, chapter_id: str) -> BookRoles:
+def chapter_roles(db, chapter_id: str, *, with_cast=False) -> BookRoles:
     from app.models import ScriptChapter
     chapter = db.get(ScriptChapter, str(chapter_id or ""))
-    return book_roles(db, chapter.book_id) if chapter is not None else BookRoles(False, ())
+    return book_roles(db, chapter.book_id, with_cast=with_cast) if chapter is not None else BookRoles(False, ())
 
 
 def audio_role_identity(db, book_code: str, role: str) -> tuple[str, str]:

@@ -36,7 +36,7 @@ def chapter():
             db.add(segment)
             db.add(V2Attribution(id=f"at-{i}", segment_id=segment.id, span_start=0, span_end=len(text),
                                  speaker="Рассказчик" if i == 0 else role, version=1))
-            db.add(Character(id=f"char-{i}", book_id=book.id, name=role, actor_name="Текущий каст"))
+            db.add(Character(id=f"char-{i}", book_id=book.id, name=role, actor_name=actor if role == "Герой" else "Текущий каст"))
             if i == 3:
                 continue
             audio = AudioFile(id=f"audio-{i}", role_book_id=book.id, book_code="test", chapter="Глава 1",
@@ -299,6 +299,7 @@ def test_each_audible_approach_is_a_separate_utterance(chapter):
 def test_new_recording_uses_new_actor_and_stale_export_is_missing(chapter):
     db, _ = chapter
     stale_xml, old_mapping, old_receipts = _export(db)
+    db.get(Character, "char-2").actor_name = "Новый исполнитель"
     db.add(AudioFile(id="hero-fix", role_book_id="book", book_code="test", chapter="Глава 1",
                      original_filename="hero-fix.wav", canonical_filename="hero-fix.wav", stored_key="never/read",
                      role="Герой", actor_name="Новый исполнитель", kind="take", size_bytes=100,

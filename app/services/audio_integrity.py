@@ -131,6 +131,12 @@ def verify_chapter(db, chapter_id: str, *, nas_reachable: bool = True) -> dict |
     }
 
 
+def chapter_cast_files(db, chapter_id):
+    from app.services.assembly_cast import cast_takes
+    from app.services.role_identity import chapter_roles
+    return cast_takes(db, chapter_roles(db, chapter_id, with_cast=True), chapter_files(db, chapter_id))
+
+
 def chapter_is_ready(db, chapter_id: str) -> bool:
     """Все говорящие роли главы записаны хотя бы одним дублем."""
     # Роли считаются по действующим v2-атрибуциям, а не по тексту v1: на книге v2
@@ -141,7 +147,7 @@ def chapter_is_ready(db, chapter_id: str) -> bool:
     roles = set(chapter_role_counts(db, chapter.id).keys())
     if not roles:
         return False
-    recorded = {str(item.role or "").strip() for item in chapter_files(db, chapter_id)}
+    recorded = {str(item.role or "").strip() for item in chapter_cast_files(db, chapter_id)}
     from app.services.chapter_titles import TITLE_ROLE
     if TITLE_ROLE in roles:
         from app.services.chapter_delivery import chapter_recording_status
@@ -187,7 +193,7 @@ def chapter_has_broken_files(db, chapter_id: str) -> bool:
     """Есть ли в главе файл, не прошедший сверку, — дубль или трек эмбиента."""
     return any(
         str(item.verify_state or "") in {MISMATCH, MISSING}
-        for item in files_to_verify(db, chapter_id)
+        for item in [*chapter_cast_files(db, chapter_id), *chapter_ambient(db, chapter_id)]
     )
 
 

@@ -12,6 +12,8 @@
 """
 from __future__ import annotations
 
+from app.services.assembly_cast import cast_takes
+
 import hashlib
 import json
 import math
@@ -98,7 +100,7 @@ def book_recording_status(db, book_id: str, *, ambient: bool = False) -> dict | 
     from app.services.chapter_speech_scope import exclusion_reason as speech_scope_reason
     from app.services.role_identity import book_roles
     from app.services.chapter_titles import TITLE_ROLE
-    identities = book_roles(db, book_id)
+    identities = book_roles(db, book_id, with_cast=True)
     book = db.get(ScriptBook, str(book_id or "").strip())
     if book is None:
         return None
@@ -142,7 +144,7 @@ def book_recording_status(db, book_id: str, *, ambient: bool = False) -> dict | 
     intents = db.query(BotUpload).filter(BotUpload.book_id == book.id, BotUpload.purpose == "take",
         BotUpload.correction_mode == "full", BotUpload.state != "cancelled").all()
     files_by_label = {}
-    for item in files:
+    for item in cast_takes(db, identities, [f for f in files if identities.owns_audio(f)]):
         files_by_label.setdefault(item.chapter, []).append(item)
     current_files = {chapter.id: eligible_takes(db, chapter,
         [item for item in files_by_label.get(_chapter_label(chapter), []) if identities.owns_audio(item)],
@@ -169,8 +171,8 @@ def book_recording_status(db, book_id: str, *, ambient: bool = False) -> dict | 
                 "verify_state": verify_state, "stored_key": stored_key, "md5": md5,
                 "size_bytes": size_bytes, "mirror_proof_json": mirror_proof_json,
             })
-        recorded.setdefault(chapter.id, set()).add(str(role or "").strip())
         if str(audio_id) in eligible_ids:
+            recorded.setdefault(chapter.id, set()).add(str(role or "").strip())
             audio_of_chapter.setdefault(chapter.id, []).append(str(audio_id))
         role_of_audio[str(audio_id)] = str(role or "").strip()
         all_files[chapter.id] = all_files.get(chapter.id, 0) + 1
@@ -485,7 +487,7 @@ def _take_row(item: AudioFile) -> dict:
 def chapter_recording_status(db, chapter_id: str) -> dict | None:
     """Кто из говорящих ролей главы уже записан. `None` — главы нет."""
     from app.services.role_identity import chapter_roles
-    identities = chapter_roles(db, chapter_id)
+    identities = chapter_roles(db, chapter_id, with_cast=True)
     chapter = db.get(ScriptChapter, str(chapter_id or "").strip())
     if chapter is None:
         return None
@@ -504,7 +506,7 @@ def chapter_recording_status(db, chapter_id: str) -> dict | None:
         .all()
     )
     from app.services.narrator_recording import eligible_takes
-    takes = eligible_takes(db, chapter, [item for item in takes if identities.owns_audio(item)])
+    takes = eligible_takes(db, chapter, cast_takes(db, identities, [item for item in takes if identities.owns_audio(item)]), identities=identities)
     by_role: dict[str, list[AudioFile]] = {}
     for item in takes:
         if not identities.owns_audio(item):
@@ -724,8 +726,8 @@ def build_chapter_archive(db, chapter_id: str, target_path: str) -> dict | None:
     )
 
     from app.services.role_identity import book_roles
-    identities = book_roles(db, book.id)
-    files = [item for item in files if identities.owns_audio(item)]
+    identities = book_roles(db, book.id, with_cast=True)
+    files = cast_takes(db, identities, [item for item in files if identities.owns_audio(item)])
 
     # Эмбиент — в архив рядом с дублями (сессия зовёт его по имени), но в счёт записи
     # не идёт: `files_written`/`files_missing` — по-прежнему только дубли.
@@ -1035,7 +1037,7 @@ def _script_layout(db, chapter_id: str, *, relative: bool = False, metadata_only
     маркера-отрезка в проекте не разошлись.
     """
     from app.services.role_identity import chapter_roles
-    identities = chapter_roles(db, chapter_id)
+    identities = chapter_roles(db, chapter_id, with_cast=True)
     status = chapter_recording_status(db, chapter_id)
     if status is None:
         return None
@@ -1050,7 +1052,7 @@ def _script_layout(db, chapter_id: str, *, relative: bool = False, metadata_only
         .all()
     )
     from app.services.narrator_recording import eligible_takes
-    audio_files = eligible_takes(db, chapter, [item for item in audio_files if identities.owns_audio(item)])
+    audio_files = eligible_takes(db, chapter, cast_takes(db, identities, [item for item in audio_files if identities.owns_audio(item)]), identities=identities)
     by_role: dict[str, list[AudioFile]] = {}
     for item in audio_files:
         if not identities.owns_audio(item):
@@ -1704,7 +1706,7 @@ def archive_chapter_session(db, chapter_id: str, *, book_status: dict | None = N
     if current is not None and current.session_key:
         from app.services.chapter_assembly import assemble_narrator_chapter
         return assemble_narrator_chapter(db, current.id)
-    from app.services.audio_integrity import chapter_files, chapter_has_broken_files, chapter_is_ready
+    from app.services.audio_integrity import chapter_cast_files, chapter_has_broken_files, chapter_is_ready
     from app.services.audio_mirror import chapter_folder, roots_overlap
 
     chapter = db.get(ScriptChapter, str(chapter_id or "").strip())
@@ -1736,7 +1738,7 @@ def archive_chapter_session(db, chapter_id: str, *, book_status: dict | None = N
         return {"written": False, "reason": "fx_mirror_pending", "replaced": ""}
     if any(
         str(item.mirror_state or "") == MIRROR_MISMATCH
-        for item in [*chapter_files(db, chapter.id), *chapter_ambient_files(db, chapter.id)]
+        for item in [*chapter_cast_files(db, chapter.id), *chapter_ambient_files(db, chapter.id)]
     ):
         return {"written": False, "reason": "mirror_broken", "replaced": ""}
     # Пустая настройка NAS — законное состояние (см. `audio_storage.nas_root()` и
@@ -1808,6 +1810,11 @@ def archive_chapter_session(db, chapter_id: str, *, book_status: dict | None = N
     return {"written": True, "reason": "", "replaced": replaced}
 
 
+def manual_assembly_chapters():
+    """Монтажёр может забрать главу в ручную работу до завершения книги."""
+    return {value.strip() for value in os.getenv("AUDIO_MANUAL_ASSEMBLY_CHAPTER_IDS", "").split(",") if value.strip()}
+
+
 def archive_pending_chapter_sessions(db, *, narrator_only=False) -> dict:
     """Пройти фоновым кругом по главам с дублями и положить файл проекта тем, кто
     его ещё не получил. Единственный законный вызывающий — `app.workers.mirror.mirror_loop`:
@@ -1846,7 +1853,7 @@ def archive_pending_chapter_sessions(db, *, narrator_only=False) -> dict:
     # ровно в число этих глав — каждые несколько минут, всё время записи.
     status_of_book: dict[str, dict] = {}
     for chapter in chapters:
-        if _chapter_label(chapter) not in labels:
+        if chapter.id in manual_assembly_chapters() or _chapter_label(chapter) not in labels:
             continue
         if chapter.book_id not in status_of_book:
             status_of_book[chapter.book_id] = book_recording_status(db, chapter.book_id)
@@ -1881,6 +1888,8 @@ def _archive_pending_narrator_sessions(db) -> dict:
     archived = skipped = rebuilt = 0
     for chapter in chapters:
         identity = str(chapter.id)
+        if identity in manual_assembly_chapters():
+            continue
         try:
             result = assemble_narrator_chapter(db, identity)
             if result and result["written"]:

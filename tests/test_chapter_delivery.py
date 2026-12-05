@@ -1779,3 +1779,20 @@ class TestTheSessionRateFollowsTheVoices:
         db.flush()
 
         assert self._rate(db, chapter) == 44100
+
+
+def test_recast_ignores_old_take_and_selects_current_actor(studio, monkeypatch):
+    from app.services.chapter_delivery import _script_layout
+    db, book, chapter = studio
+    character = db.query(Character).filter_by(book_id=book.id).order_by(Character.name).first()
+    _roles(monkeypatch, {character.name: 1})
+    old = _take(db, chapter, role=character.name, actor=character.actor_name)
+    character.actor_name = "Новый Исполнитель"
+    db.flush()
+    assert not chapter_recording_status(db, chapter.id)["ready"]
+    new = _take(db, chapter, role=character.name, actor="Исполнитель Новый")
+    db.flush()
+    assert chapter_recording_status(db, chapter.id)["ready"]
+    files = _script_layout(db, chapter.id, relative=True)[2]
+    assert [item.id for item in files[character.name]] == [new.id]
+    assert db.get(type(old), old.id) is old

@@ -369,6 +369,7 @@ def test_working_layout_preserves_titles_pairs_presets_and_existing_folders(stud
             payload = ("synthetic " + aid).encode()
             (local / (aid + ".wav")).write_bytes(payload)
             db.add(AudioFile(id=aid, role_book_id="assembly-book", role_ref=ref, role=role,
+                actor_name="Sample Actor" if aid == "actor-take" else "Title Actor",
                 book_code="SB", chapter="Chapter 1", kind="take", original_filename=aid + ".wav",
                 canonical_filename=aid + ".wav", stored_key=aid + ".wav", mime_type="audio/wav",
                 size_bytes=len(payload), md5=hashlib.md5(payload).hexdigest(), duration_seconds=10))
