@@ -1796,3 +1796,24 @@ def test_recast_ignores_old_take_and_selects_current_actor(studio, monkeypatch):
     files = _script_layout(db, chapter.id, relative=True)[2]
     assert [item.id for item in files[character.name]] == [new.id]
     assert db.get(type(old), old.id) is old
+
+
+def test_approval_after_upload_invalidates_existing_archive(studio, monkeypatch):
+    from app.services.chapter_delivery import _script_layout
+    from app.services.role_votes import cast_role_vote
+    db, book, chapter = studio
+    character = db.query(Character).filter_by(book_id=book.id).order_by(Character.name).first()
+    _roles(monkeypatch, {character.name: 1})
+    _take(db, chapter, role=character.name, actor=character.actor_name)
+    character.actor_name = ""
+    character.appears_in = str(chapter.chapter_index)
+    new = _take(db, chapter, role=character.name, actor="Second Actor")
+    chapter.session_archived_at = utcnow_naive()
+    db.commit()
+    assert chapter.session_outdated_at is None
+    cast_role_vote(db, character=character, voter_uid="owner", voter_name="Owner", weight=1,
+                   actor_name="Second Actor")
+    db.commit()
+    assert chapter.session_outdated_at is not None
+    files = _script_layout(db, chapter.id, relative=True)[2]
+    assert [item.id for item in files[character.name]] == [new.id]

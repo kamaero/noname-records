@@ -4,9 +4,9 @@
 
 Переменные, чьё имя оканчивается на `KEY`/`TOKEN`/`SECRET`/`PASSWORD`, помечены как секретные — для них показано только «задан ли непустой default в коде», само значение default никогда не печатается.
 
-Всего переменных: **108** (Settings: 90, прочее: 18).
+Всего переменных: **109** (Settings: 90, прочее: 19).
 
-_Сгенерировано из коммита a0a9ca4._
+_Сгенерировано из коммита c758b2e._
 
 ## Settings (`app/config.py`)
 
@@ -107,6 +107,7 @@ _Сгенерировано из коммита a0a9ca4._
 
 | Переменная | Default | Где читается | Описание |
 |---|---|---|---|
+| `AUDIO_MANUAL_ASSEMBLY_CHAPTER_IDS` | `""` | `app/services/chapter_delivery.py:1815` |  |
 | `CHAPTER_SPEECH_GIGAAM_DEVICE` | `"cuda"` | `scripts/chapter_speech_gigaam.py:143` |  |
 | `CHAPTER_SPEECH_GIGAAM_MODEL` | `""` | `scripts/chapter_speech_gigaam.py:135` |  |
 | `CHAPTER_SPEECH_MODE` | `"off"` | `app/services/chapter_speech_runs.py:27` |  |
