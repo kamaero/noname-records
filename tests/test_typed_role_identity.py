@@ -209,7 +209,8 @@ def test_renamed_character_audio_still_assembles_into_its_own_session_track(db, 
     import xml.etree.ElementTree as ET
     from app.services import chapter_delivery, audio_storage
     _audio(db, id="system-take", role="Рассказчик", ref=NARRATOR_REF)
-    _audio(db, id="character-take", role="Narrator", ref="character:person")
+    take = _audio(db, id="character-take", role="Narrator", ref="character:person")
+    take.actor_name = db.get(Character, "person").actor_name
     db.get(Character, "person").name = "The Visitor"
     db.flush()
     status = chapter_delivery.chapter_recording_status(db, "chapter")
