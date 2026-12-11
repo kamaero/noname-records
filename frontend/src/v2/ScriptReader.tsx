@@ -22,6 +22,7 @@ import { SkeletonPanel } from "../components/Skeleton";
 import { selectionInside, spansForRange, type TextRange } from "./attribution";
 import { reassignImpactToast } from "./consilium";
 import { CastLegend, CastLegendPrint } from "./CastLegend";
+import { ReaderEdgePanel, type OpenEdge, type ReaderEdge } from "./ReaderEdgePanel";
 import { ChapterRail } from "./ChapterRail";
 import { LegendConflicts, LegendEditor } from "./LegendEditor";
 import { Paragraph, segmentDomId } from "./Paragraph";
@@ -234,6 +235,11 @@ export function ScriptReader({
   const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set());
   const [query, setQuery] = useState("");
   const [expanded, setExpanded] = useState<ReadonlySet<number>>(() => new Set());
+  const edgePanels = embedded && !isMobile;
+  const [edge, setEdge] = useState<OpenEdge>(null);
+  const toggleEdge = useCallback((side: ReaderEdge, trigger: HTMLButtonElement) => {
+    setEdge((current) => current?.side === side ? null : { side, trigger });
+  }, []);
   const [mobileRail, setMobileRail] = useState(false);
   const [findRole, setFindRole] = useState(false);
   // on a phone the cast is a sheet opened on demand; on a wide screen it is a column
@@ -270,6 +276,7 @@ export function ScriptReader({
     setQuery("");
     setMobileRail(false);
     setCastSheet(false);
+    setEdge(null);
     setRemarkSelection(null);
     setSoundMarkerId(null);
     setSoundPick(null);
@@ -411,15 +418,17 @@ export function ScriptReader({
     setExpanded(new Set());
   }, []);
 
-  const toggleRail = useCallback(() => {
+  const toggleRail = useCallback((trigger: HTMLButtonElement) => {
     if (isMobile) setMobileRail((open) => !open);
+    else if (edgePanels) toggleEdge("rail", trigger);
     else updatePrefs({ rail: !prefs.rail });
-  }, [isMobile, prefs.rail, updatePrefs]);
+  }, [isMobile, edgePanels, toggleEdge, prefs.rail, updatePrefs]);
 
-  const toggleCast = useCallback(() => {
-    if (isMobile || soundOn) setCastSheet((open) => !open);
+  const toggleCast = useCallback((trigger: HTMLButtonElement) => {
+    if (edgePanels) toggleEdge("cast", trigger);
+    else if (isMobile || soundOn) setCastSheet((open) => !open);
     else updatePrefs({ cast: !prefs.cast });
-  }, [isMobile, soundOn, prefs.cast, updatePrefs]);
+  }, [edgePanels, toggleEdge, isMobile, soundOn, prefs.cast, updatePrefs]);
 
   // ---- editor layer (state is inert for dictors: nothing renders without can_edit) ----
   const reveal = useCallback(() => {
@@ -652,6 +661,7 @@ export function ScriptReader({
       editor.sheet !== null ||
       editor.editingCast !== null ||
       castSheet ||
+      (edgePanels && edge !== null) ||
       openItem !== null ||
       soundPick !== null,
     chapterId,
@@ -752,8 +762,8 @@ export function ScriptReader({
   const rootClass = [
     "v2r",
     `v2r--font-${prefs.font}`,
-    prefs.rail && !isMobile ? "v2r--rail" : "",
-    prefs.cast && !isMobile && !soundOn ? "v2r--cast" : "",
+    prefs.rail && !isMobile && !edgePanels ? "v2r--rail" : "",
+    prefs.cast && !isMobile && !soundOn && !edgePanels ? "v2r--cast" : "",
     soundOn ? "v2r--soundtrack" : "",
     selected.size > 0 ? "v2r--role-mode" : "",
     canVoice ? "v2r--editor" : "",
@@ -764,7 +774,8 @@ export function ScriptReader({
     .filter(Boolean)
     .join(" ");
 
-  const railOpen = isMobile ? mobileRail : prefs.rail;
+  const railOpen = edgePanels ? edge?.side === "rail" : isMobile ? mobileRail : prefs.rail;
+  const castOpen = edgePanels ? edge?.side === "cast" : isMobile || soundOn ? castSheet : prefs.cast;
 
   const onSplitterKey = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key === "ArrowLeft") split.setRatio(split.ratio - 0.02);
@@ -790,6 +801,47 @@ export function ScriptReader({
     >
       {canEdit ? <LegendConflicts bookId={bookId} chapterIndex={data.chapter.index} enabled /> : null}
     </CastLegend>
+  );
+
+  const chapterRail = (
+    <div className="v2r-rail-host" style={{ display: "contents" }} onClickCapture={onRailClickCapture}>
+      <ChapterRail
+        bookTitle={data.book.title}
+        chapters={chapters}
+        currentId={chapterId}
+        open={edgePanels || (prefs.rail && !isMobile)}
+        mobileOpen={isMobile && mobileRail}
+        onClose={() => {
+          setMobileRail(false);
+          setEdge(null);
+        }}
+      />
+    </div>
+  );
+  const castPanel = (
+    <aside className="v2r-cast" aria-label="Chapter cast">
+      <div className="v2r-cast-head">
+        <div className="v2r-cast-titles">
+          <strong>Chapter cast</strong>
+          <span className="faint">{castSubtitle}</span>
+        </div>
+        <button
+          type="button"
+          className="btn btn-sm btn-ghost v2r-btn v2r-cast-close"
+          onClick={() => {
+            if (edgePanels) {
+              edge?.trigger?.focus({ preventScroll: true });
+              setEdge(null);
+            } else updatePrefs({ cast: false });
+          }}
+          aria-label="Hide chapter cast"
+          title="Hide; reopen using Chapter cast"
+        >
+          ✕
+        </button>
+      </div>
+      <div className="v2r-cast-body">{castLegend}</div>
+    </aside>
   );
 
   const soundActive = editor.sheet === "sound" || soundPick ? soundMarkerId : null;
@@ -976,7 +1028,7 @@ export function ScriptReader({
           // the narrator is not among the chips; the count must not promise him
           count: castRoles,
           selected: [...selected],
-          open: isMobile || soundOn ? castSheet : prefs.cast,
+          open: castOpen,
           onToggle: toggleCast,
           onClear: () => setSelected(new Set()),
           cursor: roleCursor.total > 0 ? { position: roleCursor.position, total: roleCursor.total, onStep: roleCursor.go } : undefined,
@@ -1080,16 +1132,7 @@ export function ScriptReader({
       ) : null}
 
       <div className="v2r-body">
-        <div className="v2r-rail-host" style={{ display: "contents" }} onClickCapture={onRailClickCapture}>
-          <ChapterRail
-            bookTitle={data.book.title}
-            chapters={chapters}
-            currentId={chapterId}
-            open={prefs.rail && !isMobile}
-            mobileOpen={isMobile && mobileRail}
-            onClose={() => setMobileRail(false)}
-          />
-        </div>
+        {edgePanels ? <ReaderEdgePanel side="rail" active={edge} onChange={setEdge}>{chapterRail}</ReaderEdgePanel> : chapterRail}
 
         <div className="v2r-main">
           <CastLegendPrint cast={data.cast} />
@@ -1135,26 +1178,8 @@ export function ScriptReader({
 
         {soundOn ? <SoundtrackPanel key={chapterId} chapterId={chapterId} markers={soundData?.markers ?? []} places={soundData?.places ?? []} segments={segments} article={pageEl} selectedMarkerId={soundActive} /> : null}
 
-        {prefs.cast && !isMobile && !soundOn ? (
-          <aside className="v2r-cast" aria-label="Chapter cast">
-            <div className="v2r-cast-head">
-              <div className="v2r-cast-titles">
-                <strong>Chapter cast</strong>
-                <span className="faint">{castSubtitle}</span>
-              </div>
-              <button
-                type="button"
-                className="btn btn-sm btn-ghost v2r-btn v2r-cast-close"
-                onClick={() => updatePrefs({ cast: false })}
-                aria-label="Hide chapter cast"
-                title="Hide; reopen using Chapter cast"
-              >
-                ✕
-              </button>
-            </div>
-            <div className="v2r-cast-body">{castLegend}</div>
-          </aside>
-        ) : null}
+        {edgePanels ? <ReaderEdgePanel side="cast" active={edge} onChange={setEdge}>{castPanel}</ReaderEdgePanel>
+          : prefs.cast && !isMobile && !soundOn ? castPanel : null}
       </div>
 
       {(isMobile || soundOn) && castSheet ? (

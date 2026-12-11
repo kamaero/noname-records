@@ -18,14 +18,14 @@ type ReaderToolbarProps = {
   query: string;
   onQuery: (value: string) => void;
   onPrint: () => void;
-  onToggleRail: () => void;
+  onToggleRail: (trigger: HTMLButtonElement) => void;
   railOpen: boolean;
   /** the chapter's cast: the sheet that holds it, and what it is filtering by now */
   cast: {
     count: number;
     selected: string[];
     open: boolean;
-    onToggle: () => void;
+    onToggle: (trigger: HTMLButtonElement) => void;
     onClear: () => void;
     /** where the arrow keys are among the selected role's lines */
     cursor?: { position: number; total: number; onStep: (step: -1 | 1) => void };
@@ -106,7 +106,8 @@ export function ReaderToolbar(props: ReaderToolbarProps) {
         <button
           type="button"
           className="btn btn-sm v2r-btn v2r-rail-toggle"
-          onClick={onToggleRail}
+          onClick={(event) => onToggleRail(event.currentTarget)}
+          aria-expanded={railOpen}
           aria-pressed={railOpen}
           aria-label="Chapter list"
         >
@@ -154,7 +155,7 @@ export function ReaderToolbar(props: ReaderToolbarProps) {
         <button
           type="button"
           className={cast.open || filtering ? "btn btn-sm v2r-btn v2r-cast-btn is-on" : "btn btn-sm v2r-btn v2r-cast-btn"}
-          onClick={cast.onToggle}
+          onClick={(event) => cast.onToggle(event.currentTarget)}
           aria-pressed={cast.open}
           aria-expanded={cast.open}
           title="Chapter cast: role colors and My role filter"
