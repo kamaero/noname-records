@@ -417,13 +417,13 @@ export function AsrCoveragePage() {
             ) : <span className="cast-muted">—</span>;
           }
           const whole = row.asr_coverage >= 1;
-          const value = whole ? 100 : Math.min(99, Math.round(row.asr_coverage * 100));
+          const value = whole ? 100 : Math.max(0, Math.min(99, Math.round(row.asr_coverage * 100)));
           return (
             <div>
             <span className={row.asr_language_stale ? "asr-bar is-profile-stale" : "asr-bar"} role="progressbar"
               aria-label={`${row.asr_language_stale ? "Previous language, saved lines" : "Lines found"}: ${row.matched_lines} of ${row.total_lines}`}
-              aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.min(100, Math.max(0, value))}>
-              <span className={whole ? "asr-bar-fill is-ready" : "asr-bar-fill"} style={{ width: `${Math.min(100, Math.max(0, value))}%` }} />
+              aria-valuemin={0} aria-valuemax={100} aria-valuenow={value}>
+              <span className={whole ? "asr-bar-fill is-ready" : "asr-bar-fill"} style={{ transform: `scaleX(${value / 100})` }} />
               <span className={whole ? "asr-bar-value num" : "asr-bar-value num asr-holes"}>{value}% · {row.matched_lines}/{row.total_lines}</span>
             </span>
             {row.asr_language_stale ? <small className="asr-profile-stale">Previous book language · review needed</small> : null}
@@ -657,7 +657,7 @@ export function AsrCoveragePage() {
           aria-valuenow={bookPercent}
           title="A working draft is assembled after narrator intake and transcription finish. Other missing voices and lines remain marked in the project. Recorded lines shows script lines found by transcription"
         >
-          <span className={chapters.length && assembled === chapters.length ? "asr-book-fill is-ready" : "asr-book-fill"} style={{ width: `${bookPercent}%` }} />
+          <span className={chapters.length && assembled === chapters.length ? "asr-book-fill is-ready" : "asr-book-fill"} style={{ transform: `scaleX(${bookPercent / 100})` }} />
           <span className="asr-book-title">{book ? book.display_title || book.title : "—"}</span>
           <span className="asr-book-value num">
             chapters assembled {assembled}<span className="asr-of"> of {chapters.length}</span> · {bookPercent}%
