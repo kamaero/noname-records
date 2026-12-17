@@ -102,4 +102,4 @@
   .stk-player { max-height: 30%; }
   .stk-scene-description { display: none; }
 }
-@media print { .stk-panel, .stk-mobile-toggle, .stk-player, .stk-player-floating, .stk-sheet { display: none; } .stk-layout { display: block; } }
+@media print { .stk-panel, .v2r .stk-mobile-toggle, .stk-player, .stk-player-floating, .stk-sheet { display: none; } .stk-layout { display: block; } }

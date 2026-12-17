@@ -1,19 +1,17 @@
 import { useEffect, useRef, type ReactNode } from "react";
 
-export type ReaderEdge = "rail" | "cast";
-export type OpenEdge = { side: ReaderEdge; trigger?: HTMLElement } | null;
+export type OpenEdge = { trigger?: HTMLElement } | null;
 
 type Props = {
-  side: ReaderEdge;
   active: OpenEdge;
   onChange: (edge: OpenEdge) => void;
   children: ReactNode;
 };
 
-export function ReaderEdgePanel({ side, active, onChange, children }: Props) {
+export function ReaderEdgePanel({ active, onChange, children }: Props) {
   const panel = useRef<HTMLDivElement>(null);
-  const open = active?.side === side;
-  const trigger = open ? active.trigger : undefined;
+  const open = active !== null;
+  const trigger = active?.trigger;
 
   useEffect(() => {
     if (!open) return;
@@ -39,10 +37,10 @@ export function ReaderEdgePanel({ side, active, onChange, children }: Props) {
   return (
     <div
       ref={panel}
-      className={`v2r-edge v2r-edge--${side}${open ? " is-open" : ""}`}
+      className={`v2r-edge v2r-edge--cast${open ? " is-open" : ""}`}
       tabIndex={open ? -1 : undefined}
       onPointerEnter={(event) => {
-        if (!open && event.pointerType === "mouse") onChange({ side });
+        if (!open && event.pointerType === "mouse") onChange({});
       }}
       onPointerLeave={(event) => {
         if (open && event.pointerType === "mouse" && !panel.current?.querySelector(":focus-visible")) onChange(null);

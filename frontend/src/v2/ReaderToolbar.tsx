@@ -18,7 +18,7 @@ type ReaderToolbarProps = {
   query: string;
   onQuery: (value: string) => void;
   onPrint: () => void;
-  onToggleRail: (trigger: HTMLButtonElement) => void;
+  onToggleRail: () => void;
   railOpen: boolean;
   /** the chapter's cast: the sheet that holds it, and what it is filtering by now */
   cast: {
@@ -105,14 +105,13 @@ export function ReaderToolbar(props: ReaderToolbarProps) {
       <div className="v2r-toolbar-row v2r-toolbar-row--title">
         <button
           type="button"
-          className="btn btn-sm v2r-btn v2r-rail-toggle"
-          onClick={(event) => onToggleRail(event.currentTarget)}
+          className={`btn btn-sm v2r-btn v2r-rail-toggle${railOpen ? " is-on" : ""}`}
+          onClick={onToggleRail}
           aria-expanded={railOpen}
           aria-pressed={railOpen}
-          aria-label="Chapter list"
         >
           <Icon name="prep" />
-          Chapters
+          Table of contents
         </button>
         <div className="v2r-title">
           <span className="v2r-title-book">{bookTitle || "Book"}</span>

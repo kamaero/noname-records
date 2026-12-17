@@ -786,12 +786,6 @@ body.is-resizing { cursor: col-resize; user-select: none; }
 .v2r--compare.v2r--cast .v2r-body { grid-template-columns: minmax(0, 1fr); }
 .v2r--compare.v2r--rail.v2r--cast .v2r-body { grid-template-columns: var(--v2r-rail-w) minmax(0, 1fr); }
 
-@media (max-width: 1100px) {
-  /* the rail and two columns together leave neither enough room */
-  .v2r--compare.v2r--rail .v2r-body { grid-template-columns: minmax(0, 1fr); }
-  .v2r--compare .v2r-rail { display: none; }
-}
-
 @media (prefers-reduced-motion: reduce) {
   .v2r-rail, .v2r-role-hint, .v2r-chip--btn, .v2r-pick, .v2r-p { transition: none; }
 }
@@ -824,7 +818,7 @@ body.is-resizing { cursor: col-resize; user-select: none; }
   .v2r-p--picking { background: transparent; }
   .content { padding: 0; }
   .v2r { --v2r-font: 12pt; --v2r-lh: 1.55; --v2r-measure: none; }
-  .v2r-body, .v2r--rail .v2r-body { grid-template-columns: minmax(0, 1fr); }
+  .v2r-body { display: block; }
   .v2r-legend { position: static; break-after: avoid; page-break-after: avoid; border-radius: 0; padding: 0 0 8pt; margin-bottom: 12pt; border-width: 0 0 1px; }
   .v2r-legend--role-mode .v2r-role:not(.is-on) { opacity: 1; }
   .v2r-role { min-height: 0; padding: 2pt 6pt 2pt 2pt; }

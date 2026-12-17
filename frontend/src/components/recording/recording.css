@@ -213,11 +213,9 @@
 /* Скрытая панель принимает наведение только у самого края окна. */
 @media screen and (min-width: 761px) {
   .v2r-edge { position: fixed; top: 0; bottom: 0; width: 14px; z-index: 38; outline: none; }
-  .v2r-edge--rail { left: 0; }
   .v2r-edge--cast { right: 0; }
-  .v2r-edge--rail.is-open { width: var(--v2r-rail-w); }
   .v2r-edge--cast.is-open { width: var(--v2r-cast-w); }
-  .v2r--embedded .v2r-edge .v2r-rail, .v2r--embedded .v2r-edge .v2r-cast {
+  .v2r--embedded .v2r-edge .v2r-cast {
     position: static; display: flex; height: 100%; max-height: none;
     border-radius: 0; overscroll-behavior: contain;
   }
@@ -226,8 +224,6 @@
 @media (any-hover: none) { .v2r-edge:not(.is-open) { pointer-events: none; } }
 @media screen and (prefers-reduced-motion: no-preference) {
   .v2r-edge.is-open aside { animation: v2r-edge-in 140ms ease-out; }
-  .v2r-edge--rail { --v2r-slide-from: -100%; }
-  .v2r-edge--cast { --v2r-slide-from: 100%; }
-  @keyframes v2r-edge-in { from { translate: var(--v2r-slide-from) 0; } }
+  @keyframes v2r-edge-in { from { translate: 100% 0; } }
 }
 @media print { .v2r-edge { display: none; } }

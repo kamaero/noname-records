@@ -84,7 +84,6 @@ export function ChapterRail({ bookTitle, chapters, currentId, open, mobileOpen, 
             </span>
           </div>
           {mobileOpen ? (
-            // only the mobile sheet closes; on wide screens the toolbar's «Главы» toggles the rail
             <button type="button" className="btn btn-sm btn-ghost v2r-btn v2r-rail-close" onClick={onClose} aria-label="Close chapter list">
               ✕
             </button>
