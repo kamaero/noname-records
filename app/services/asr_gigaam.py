@@ -6,6 +6,7 @@ import json
 import math
 import os
 import re
+import stat
 import subprocess
 import tempfile
 
@@ -61,6 +62,11 @@ def transcribe(path, *, run=subprocess.run, both=False):
     if not os.path.isabs(config) or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9.-]*", host):
         raise GigaAMError("gigaam_not_configured")
     try:
+        # SSH допускает команды в конфигурации. Чужой файл и ссылку не читаем.
+        info = os.lstat(config)
+        if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid()
+                or stat.S_IMODE(info.st_mode) & 0o077):
+            raise GigaAMError("gigaam_ssh_config_invalid")
         # Без потерь и без имён файлов на удалённой стороне. Проверка длины и SHA
         # запрещает принять расшифровку оборванного потока даже при коде выхода 0.
         with tempfile.TemporaryFile() as pcm:

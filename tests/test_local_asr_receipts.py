@@ -68,3 +68,16 @@ def test_local_failure_is_sanitized(monkeypatch):
         raise OSError('private transport diagnostic')
     with pytest.raises(asr_gigaam.GigaAMError,match='^gigaam_unavailable$'):
         asr_gigaam.transcribe('input.wav',run=fail)
+
+
+def test_ssh_profile_permissions(tmp_path, monkeypatch):
+    profile = tmp_path / "ssh_config"
+    profile.touch()
+    profile.chmod(0o644)
+    link = tmp_path / "link"
+    link.symlink_to(profile)
+    monkeypatch.setenv("GIGAAM_SSH_HOST", "test-host")
+    for path in (profile, link):
+        monkeypatch.setenv("GIGAAM_SSH_CONFIG", str(path))
+        with pytest.raises(asr_gigaam.GigaAMError, match="ssh_config_invalid"):
+            asr_gigaam.transcribe("ignored", run=lambda *a, **k: pytest.fail("внешний вызов"))

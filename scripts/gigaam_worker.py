@@ -24,18 +24,33 @@ def main():
     from transformers import AutoModel
 
     audio = torch.from_numpy(np.frombuffer(pcm, dtype="<i2").astype("float32")).div_(32768)
-    model = AutoModel.from_pretrained(str(path), trust_remote_code=True,
-                                      local_files_only=True).eval().to("cuda")
-    # Процесс одноразовый. Штатный VAD получает уже декодированный поток без второго ffmpeg.
-    sys.modules[model.__class__.__module__].load_audio = lambda *args, **kwargs: audio
-    with torch.inference_mode():
-        heads = model.transcribe_longform("stdin", word_timestamps=True, language="ru",
-                                         fr_batch_size=4, vad_batch_size=8)
+    def recognize(device):
+        model = AutoModel.from_pretrained(str(path), trust_remote_code=True,
+                                          local_files_only=True).eval().to(device)
+        sys.modules[model.__class__.__module__].load_audio = lambda *args, **kwargs: audio
+        with torch.inference_mode():
+            return model.transcribe_longform("stdin", word_timestamps=True, language="ru",
+                                             fr_batch_size=4, vad_batch_size=8)
+    # При нехватке памяти драйвера используем тот же
+    # локальный снимок на CPU, не останавливая соседние сервисы.
+    device = "cpu" if os.environ.get("GIGAAM_CPU") == "1" or not torch.cuda.is_available() else "cuda"
+    try:
+        heads = recognize(device)
+    except RuntimeError as exc:
+        if device != "cuda" or "out of memory" not in str(exc).lower():
+            raise
+        heads = None
+    if heads is None:
+        import gc
+        gc.collect()
+        torch.cuda.empty_cache()
+        device = "cpu"
+        heads = recognize(device)
     result = heads["e2e"]
     segments = [{"text": s.text, "start": s.start, "end": s.end,
                  "words": [{"word": w.text, "start": w.start, "end": w.end} for w in s.words or []]}
                 for s in result.segments if s.text.strip()]
-    json.dump({"model": "gigaam-v4", "revision": REVISION, "samples": len(audio),
+    json.dump({"model": "gigaam-v4", "revision": REVISION, "device": device, "samples": len(audio),
                "sha256": hashlib.sha256(pcm).hexdigest(), "segments": segments,
                "raw": " ".join(s.text for s in heads["raw"].segments)},
               sys.stdout, ensure_ascii=False, allow_nan=False)

@@ -265,6 +265,7 @@ def test_private_ssh_config_is_explicit_and_never_uses_untrusted_file(tmp_path, 
     monkeypatch.setenv("CHAPTER_SPEECH_SSH_COMMAND", '["python", "worker.py"]')
     path = tmp_path / "ssh.conf"
     path.write_text("Host local-model\n  StrictHostKeyChecking yes\n")
+    path.chmod(0o644)
     monkeypatch.setenv("CHAPTER_SPEECH_SSH_CONFIG",str(path))
     with pytest.raises(stt.SpeechSttError,match="ssh_config_invalid"):
         stt._Remote().request(wav_bytes(),"primary")
