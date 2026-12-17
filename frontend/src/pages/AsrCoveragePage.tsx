@@ -292,7 +292,7 @@ export function AsrCoveragePage() {
   });
 
   const chapters = coverage.data?.chapters ?? [];
-  const rows = onlyStarted ? chapters.filter((chapter) => chapter.recorded_roles > 0) : chapters;
+  const rows = onlyStarted ? chapters.filter((chapter) => (chapter.received_roles ?? chapter.recorded_roles) > 0) : chapters;
   const canDownload = coverage.data?.can_download ?? false;
   const nasDigits = Math.max(2, ...chapters.map((chapter) => String(chapter.nas_delivery?.total_files ?? 0).length));
 
@@ -399,6 +399,10 @@ export function AsrCoveragePage() {
         className: "asr-col-duration",
         nowrap: true,
         render: (row) => row.estimated_duration_seconds == null ? "—" : <span className="num" title="Estimated from chapter text at 150 words per minute">{duration(row.estimated_duration_seconds)}</span>,
+      },
+      {
+        key: "received", header: "Files received",
+        render: (row) => <span title="Accepted files include uploads awaiting transcription. They do not confirm assembly readiness.">{row.received_roles ?? row.recorded_roles}/{row.total_roles}{(row.recording_receipts ?? []).filter((receipt) => receipt.state !== "processed").map((receipt) => <span key={receipt.role} className={receipt.state === "error" ? "asr-broken" : "cast-muted"} style={{ display: "block" }}>{receipt.role}: {receipt.state === "error" ? "accepted · processing failed" : "accepted · processing"}</span>)}</span>,
       },
       {
         key: "asr",
@@ -592,7 +596,7 @@ export function AsrCoveragePage() {
           {row.session_outdated ? <span className="asr-broken">Project outdated</span> : null}
           {row.session_markers_skipped > 0 ? <span className="asr-broken">{row.session_markers_skipped} {plural(row.session_markers_skipped, "marker", "markers", "markers")} without a position</span> : null}
         </div>
-        <ChapterFilesRow chapterId={row.chapter_id} audit={row.audit} bookId={bookId} canDelete={canDeleteTakes} nasDelivery={row.nas_delivery} />
+        <ChapterFilesRow chapterId={row.chapter_id} audit={row.audit} bookId={bookId} canDelete={canDeleteTakes} nasDelivery={row.nas_delivery} receipts={row.recording_receipts} />
         {isAdmin ? <ChapterSpeechReport chapterId={row.chapter_id} isAdmin={isAdmin} /> : null}
         </> : null}
       </>;

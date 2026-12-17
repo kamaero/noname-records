@@ -17,6 +17,8 @@
 """
 from __future__ import annotations
 
+from app.services import asr_gigaam
+
 import json
 import logging
 import os
@@ -498,6 +500,10 @@ def _attach_source_windows(flags: list, alignment: dict) -> None:
 def _transcribe_fresh(path: str, *, model: str, phrases: list[str], language: str = "ru") -> "tuple[dict, float | None]":
     """Свежий платный прогон аудит-моделью. Своя обёртка, а не `_transcribe_with_service`:
     нужен `usage.cost` ответа для цены прогона в отчёте владельцу."""
+    if asr_gigaam.enabled():
+        if language != "ru":
+            raise AsrAuditError("gigaam_language_unsupported")
+        return asr_gigaam.transcribe(path), 0.0
     from app.services.asr_run import OPENAI_BASE_URL
     from app.services.provider_keys import provider_key
     from app.services import spend
@@ -556,6 +562,8 @@ def _cut_window(source: str, start: float, end: float, target: str, bounds: dict
 
 def default_judge_ask(system: str, user: str, schema: dict, *, model: str | None = None) -> dict:
     """Тот же путь к модели, что у консилиума: RouterAI + строгий JSON."""
+    if asr_gigaam.enabled():
+        raise AsrAuditError("local_asr_cloud_audit_disabled")
     from app.pipeline.llm_client import _resolve_provider, call_chat
 
     api_key, base_url, mode = _resolve_provider("routerai")
@@ -934,6 +942,8 @@ def run_asr_audit(db, chapter_id: str, *, transcribe=None, judge=None,
     Платные вызовы могут идти минуты: незакрытый flush на SQLite блокировал бы
     загрузки дикторов и heartbeat воркера всё это время.
     """
+    if asr_gigaam.enabled() and judge is None:
+        raise AsrAuditError("local_asr_cloud_audit_disabled")
     from app.models import AsrAudit, ScriptBook, ScriptChapter
     from app.services import audio_storage
     from app.services.asr_run import ALIGNMENT_VERSION, asr_language, chapter_language

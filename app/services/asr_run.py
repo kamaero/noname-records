@@ -10,6 +10,8 @@
 """
 from __future__ import annotations
 
+from app.services import asr_gigaam
+
 import json
 import logging
 import time
@@ -294,6 +296,11 @@ def _transcribe_with_service(path: str, *, phrases: list[str] | None = None,
         from app.services.step_models import step_model
 
         provider, model = step_model("asr")
+    provider, model = asr_gigaam.select(provider, model)
+    if provider == asr_gigaam.PROVIDER:
+        if language != "ru":
+            raise AsrRunError("gigaam_language_unsupported")
+        return asr_gigaam.transcribe(path)
     asr_model = model
     provider = str(provider or "").strip().lower()
     from app.services.step_models import PROVIDER_LABELS
@@ -419,7 +426,7 @@ def run_asr_for_take(db, audio_file_id: str, *, transcribe=None, notify: bool = 
     job.language = language
     from app.services.step_models import step_model
 
-    job.provider, job.model = step_model("asr")  # что на самом деле распознаёт этот дубль
+    job.provider, job.model = asr_gigaam.select(*step_model("asr"))  # что на самом деле распознаёт этот дубль
     from app.services.role_identity import chapter_roles
     identities = chapter_roles(db, chapter.id)
     job.role_ref = str(getattr(audio, "role_ref", "") or "")
@@ -451,7 +458,7 @@ def run_asr_for_take(db, audio_file_id: str, *, transcribe=None, notify: bool = 
                 language=language,
             ))
         )
-        if not transcribe:
+        if not transcribe and job.provider != asr_gigaam.PROVIDER:
             from app.services import spend
 
             # распознавание оплачивается по длине записи

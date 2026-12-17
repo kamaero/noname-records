@@ -958,7 +958,11 @@ export type ChapterAssembly = {
   reason: string;
 };
 
+export type RecordingReceipt = { role: string; actor_name: string; state: "processing" | "processed" | "error"; status: string; source: "telegram"; error_code: string; received_at: string };
+
 export type BookRecordingChapter = {
+  received_roles?: number;
+  recording_receipts?: RecordingReceipt[];
   chapter_id: string;
   chapter_index: number;
   chapter_title: string;

@@ -176,3 +176,9 @@ are checked again in queued workers before model calls and notifications. Saved
 reports, transcripts and decisions remain available. Reopening an eligible chapter
 does not restart an excluded local report automatically; choose **Check revision**
 to resume it explicitly.
+
+## Optional local Russian speech recognition
+
+Set `ASR_PROVIDER=gigaam` to opt into GigaAM v4. Standard cloud defaults and your own provider keys are unchanged. Configure `GIGAAM_SSH_CONFIG` as an absolute path to your own SSH configuration and `GIGAAM_SSH_HOST` as its host alias. The remote forced command named `gigaam-v4` must run `scripts/gigaam_worker.py MODEL_CACHE_DIRECTORY` with the pinned snapshot shown in the script and its Python dependencies (PyTorch, Transformers, NumPy and model dependencies) preinstalled. The worker requires CUDA and loads only offline model files. SSH uses batch mode and strict known-host verification; provision your own keys and known-host entries. No host addresses or credentials are bundled.
+
+This opt-in path accepts Russian recordings only and fails closed if unavailable. It never falls back to cloud STT. Strict narrator auditing with its cloud text judge is disabled in this mode; it is not replaced by a local judge. Basic transcription and script alignment remain available. Accepted single-chapter Telegram takes appear in ASR before processing finishes; receipt does not prove coverage or assembly readiness.

@@ -111,6 +111,7 @@ def book_recording_status(db, book_id: str, *, ambient: bool = False) -> dict | 
         .all()
     )
     counts = book_role_counts_by_chapter(db, book.id, identities=identities)
+    from app.services.recording_receipts import book_recording_receipts
     # Оценка по тексту доступна и до записи; повторы дублей не раздувают время.
     words_by_chapter: dict[str, int] = {}
     for chapter_id, text in db.query(V2Segment.chapter_id, V2Segment.text).filter(
@@ -141,8 +142,10 @@ def book_recording_status(db, book_id: str, *, ambient: bool = False) -> dict | 
     files = db.query(AudioFile).filter(AudioFile.kind == TAKE).all()
     from app.models import BotUpload
     from app.services.narrator_recording import eligible_takes
-    intents = db.query(BotUpload).filter(BotUpload.book_id == book.id, BotUpload.purpose == "take",
-        BotUpload.correction_mode == "full", BotUpload.state != "cancelled").all()
+    uploads = db.query(BotUpload).filter_by(book_id=book.id, purpose="take").order_by(
+        BotUpload.created_at, BotUpload.id).all()
+    intents = [row for row in uploads if row.correction_mode == "full" and row.state != "cancelled"]
+    receipts = book_recording_receipts(db, str(book.id), chapters, counts, identities, uploads)
     files_by_label = {}
     for item in cast_takes(db, identities, [f for f in files if identities.owns_audio(f)]):
         files_by_label.setdefault(item.chapter, []).append(item)
@@ -245,6 +248,8 @@ def book_recording_status(db, book_id: str, *, ambient: bool = False) -> dict | 
             "estimated_duration_seconds": max(1, round(words_by_chapter[chapter.id] * 60 / 150)) if words_by_chapter.get(chapter.id) else None,
             "total_roles": len(roles),
             "recorded_roles": done,
+            "received_roles": len(set(roles) & (have | {r["role"] for r in receipts.get(chapter.id, [])})),
+            "recording_receipts": receipts.get(chapter.id, []),
             "ready": bool(roles) and done == len(roles) and (TITLE_ROLE not in roles or bool(best_of_role.get(TITLE_ROLE, {}).get("coverage", 0) >= 1)),
             "title_missing": bool(roles.get(TITLE_ROLE, 0) and best_of_role.get(TITLE_ROLE, {}).get("coverage", 0) < 1),
             "title_lines": int(roles.get(TITLE_ROLE, 0)),

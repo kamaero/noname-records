@@ -4,9 +4,9 @@
 
 Переменные, чьё имя оканчивается на `KEY`/`TOKEN`/`SECRET`/`PASSWORD`, помечены как секретные — для них показано только «задан ли непустой default в коде», само значение default никогда не печатается.
 
-Всего переменных: **109** (Settings: 90, прочее: 19).
+Всего переменных: **111** (Settings: 90, прочее: 21).
 
-_Сгенерировано из коммита c758b2e._
+_Сгенерировано из коммита 09ecb98._
 
 ## Settings (`app/config.py`)
 
@@ -107,7 +107,7 @@ _Сгенерировано из коммита c758b2e._
 
 | Переменная | Default | Где читается | Описание |
 |---|---|---|---|
-| `AUDIO_MANUAL_ASSEMBLY_CHAPTER_IDS` | `""` | `app/services/chapter_delivery.py:1815` |  |
+| `AUDIO_MANUAL_ASSEMBLY_CHAPTER_IDS` | `""` | `app/services/chapter_delivery.py:1820` |  |
 | `CHAPTER_SPEECH_GIGAAM_DEVICE` | `"cuda"` | `scripts/chapter_speech_gigaam.py:143` |  |
 | `CHAPTER_SPEECH_GIGAAM_MODEL` | `""` | `scripts/chapter_speech_gigaam.py:135` |  |
 | `CHAPTER_SPEECH_MODE` | `"off"` | `app/services/chapter_speech_runs.py:27` |  |
@@ -124,5 +124,7 @@ _Сгенерировано из коммита c758b2e._
 | `CHAPTER_SPEECH_STRESS_REVISION` | `""` | `scripts/chapter_speech_gigaam.py:46` |  |
 | `CHAPTER_SPEECH_TIMEOUT` | `"240"` | `app/services/chapter_speech_stt.py:109` |  |
 | `CHAPTER_SPEECH_WORKER_TIMEOUT` | `"230"` | `scripts/chapter_speech_gigaam.py:236` |  |
+| `GIGAAM_SSH_CONFIG` | `""` | `app/services/asr_gigaam.py:59` |  |
+| `GIGAAM_SSH_HOST` | `""` | `app/services/asr_gigaam.py:60` |  |
 | `RQ_QUEUES` |  | `app/worker.py:31` |  |
 | `TELEGRAM_WEBHOOK_URL` | `""` | `scripts/telegram_set_webhook.py:24` |  |

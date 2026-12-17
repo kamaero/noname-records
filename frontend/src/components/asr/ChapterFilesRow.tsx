@@ -28,6 +28,7 @@ type ChapterFilesRowProps = {
   /** на какой запрос покрытия навесить пересчёт после удаления */
   bookId: string;
   nasDelivery?: NasDelivery;
+  receipts?: BookRecordingChapter["recording_receipts"];
 };
 
 type NarratorAuditLabels = {
@@ -138,8 +139,9 @@ function TakeLine({ take, labelsUrl, canDelete, deleting, onDelete, onCopyPath, 
   );
 }
 
-function RoleBlock({ role, labelsByTake, canDelete, deletingId, onDelete, onCopyPath, nasDelivery }: {
+function RoleBlock({ role, receipt, labelsByTake, canDelete, deletingId, onDelete, onCopyPath, nasDelivery }: {
   role: ChapterRecordingRole;
+  receipt?: NonNullable<BookRecordingChapter["recording_receipts"]>[number];
   labelsByTake?: Record<string, string>;
   nasDelivery?: NasDelivery;
   canDelete: boolean;
@@ -156,7 +158,7 @@ function RoleBlock({ role, labelsByTake, canDelete, deletingId, onDelete, onCopy
         <span className="cf-dim"> · {lines}</span>
       </div>
       {role.takes.length === 0 ? (
-        <p className="cf-empty">not recorded</p>
+        <p className="cf-empty">{receipt ? receipt.state === "error" ? "File accepted · processing failed" : receipt.state === "processed" ? "File accepted · processed" : "File accepted · processing" : "not recorded"}</p>
       ) : (
         <ul className="cf-takes">
           {role.takes.map((take) => (
@@ -177,7 +179,7 @@ function RoleBlock({ role, labelsByTake, canDelete, deletingId, onDelete, onCopy
   );
 }
 
-export function ChapterFilesRow({ chapterId, audit, canDelete, bookId, nasDelivery }: ChapterFilesRowProps) {
+export function ChapterFilesRow({ chapterId, audit, canDelete, bookId, nasDelivery, receipts }: ChapterFilesRowProps) {
   const queryClient = useQueryClient();
   const { pushToast } = useToast();
 
@@ -249,6 +251,7 @@ export function ChapterFilesRow({ chapterId, audit, canDelete, bookId, nasDelive
         <RoleBlock
           key={role.role}
           role={role}
+          receipt={receipts?.find((receipt) => receipt.role === role.role)}
           labelsByTake={labelsByTake}
           canDelete={canDelete}
           deletingId={remove.isPending ? remove.variables?.id : undefined}
