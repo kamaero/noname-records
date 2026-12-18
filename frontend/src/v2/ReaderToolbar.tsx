@@ -1,5 +1,5 @@
 import { roleLabel } from "./types";
-import { useState } from "react";
+import { type RefObject, useState } from "react";
 import { Icon } from "../components/Icon";
 import { StressToggle } from "./StressToggle";
 import type { FontSize, ReaderPrefs } from "./useReaderPrefs";
@@ -25,7 +25,8 @@ type ReaderToolbarProps = {
     count: number;
     selected: string[];
     open: boolean;
-    onToggle: (trigger: HTMLButtonElement) => void;
+    onToggle: () => void;
+    buttonRef: RefObject<HTMLButtonElement>;
     onClear: () => void;
     /** where the arrow keys are among the selected role's lines */
     cursor?: { position: number; total: number; onStep: (step: -1 | 1) => void };
@@ -148,21 +149,23 @@ export function ReaderToolbar(props: ReaderToolbarProps) {
             <span className="v2r-nav-label">Next</span> <Icon name="arrow" />
           </button>
         </nav>
-      </div>
-
-      <div className="v2r-toolbar-row v2r-toolbar-row--tools">
         <button
           type="button"
-          className={cast.open || filtering ? "btn btn-sm v2r-btn v2r-cast-btn is-on" : "btn btn-sm v2r-btn v2r-cast-btn"}
-          onClick={(event) => cast.onToggle(event.currentTarget)}
+          className={cast.open ? "btn btn-sm v2r-btn v2r-cast-btn is-on" : "btn btn-sm v2r-btn v2r-cast-btn"}
+          ref={cast.buttonRef}
+          onClick={cast.onToggle}
           aria-pressed={cast.open}
           aria-expanded={cast.open}
           title="Chapter cast: role colors and My role filter"
         >
           <Icon name="users" />
-          {filtering ? `My role: ${cast.selected.map(roleLabel).join(", ")}` : `Chapter cast`}
-          <span className="v2r-legend-count num">{filtering ? cast.selected.length : cast.count}</span>
+          Cast
+          <span className="v2r-legend-count num">{cast.count}</span>
         </button>
+      </div>
+
+      <div className="v2r-toolbar-row v2r-toolbar-row--tools">
+        {filtering ? <span className="v2r-filter-label">{`My role: ${cast.selected.map(roleLabel).join(", ")}`}</span> : null}
         {!hideRoleAction ? (
           <button
             type="button"

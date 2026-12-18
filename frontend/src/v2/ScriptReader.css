@@ -24,6 +24,8 @@
 }
 .v2r-toolbar-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .v2r-toolbar-row--title { flex-wrap: nowrap; }
+.v2r-toolbar-row--title .v2r-cast-btn { margin-inline-start: auto; flex-shrink: 0; }
+.v2r-filter-label { overflow-wrap: anywhere; }
 .v2r-title { min-width: 0; flex: 1; display: flex; flex-direction: column; line-height: 1.2; }
 .v2r-title-book { font-size: 11.5px; color: var(--text-faint); letter-spacing: 0.06em; text-transform: uppercase; font-weight: 600; }
 .v2r-title-chapter { margin: 2px 0 0; font-size: 17px; font-weight: 600; letter-spacing: -0.01em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -70,11 +72,13 @@
 .v2r-rail-approved { margin-left: auto; color: var(--accent); font-size: 12px; flex-shrink: 0; }
 
 /* ---------- body: rail + main ---------- */
-.v2r-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gap); align-items: start; }
-.v2r--rail .v2r-body { grid-template-columns: var(--v2r-rail-w) minmax(0, 1fr); }
-/* the cast is a column of its own on a wide screen — the mirror of the chapter rail */
-.v2r--cast .v2r-body { grid-template-columns: minmax(0, 1fr) var(--v2r-cast-w); }
-.v2r--rail.v2r--cast .v2r-body { grid-template-columns: var(--v2r-rail-w) minmax(0, 1fr) var(--v2r-cast-w); }
+/* Каждая открытая панель добавляет только свою колонку. */
+.v2r-body {
+  display: grid; align-items: start; gap: var(--gap);
+  grid-template-columns: var(--reader-toc-track,) minmax(0, 1fr) var(--reader-sound-track,) var(--reader-cast-track,);
+}
+.v2r--rail { --reader-toc-track: var(--v2r-rail-w); }
+.v2r--cast { --reader-cast-track: var(--v2r-cast-w); }
 .v2r-cast {
   display: flex; flex-direction: column; min-width: 0;
   background: var(--surface-1); border: 1px solid var(--border); border-radius: var(--radius-lg);
@@ -297,7 +301,7 @@
   .v2r { --v2r-font: 18px; }
   .v2r--font-s { --v2r-font: 16px; }
   .v2r--font-l { --v2r-font: 21px; }
-  .v2r-body, .v2r--rail .v2r-body, .v2r--cast .v2r-body, .v2r--rail.v2r--cast .v2r-body { grid-template-columns: minmax(0, 1fr); }
+  .v2r-body { grid-template-columns: minmax(0, 1fr); }
   .v2r-cast { display: none; }
   .v2r-toolbar { padding: 10px; border-radius: var(--radius); gap: 8px; }
   .v2r-toolbar-row--title { flex-wrap: wrap; }
@@ -781,11 +785,6 @@ body.is-resizing { cursor: col-resize; user-select: none; }
 .v2r--compare .v2r-nav--bottom { display: none; }
 .v2r--compare .v2r-rail { max-height: var(--v2r-avail, calc(100vh - 24px)); }
 
-/* «оригинал ↔ сценарий» is two columns already; a third would leave none of them room */
-.v2r--compare .v2r-cast { display: none; }
-.v2r--compare.v2r--cast .v2r-body { grid-template-columns: minmax(0, 1fr); }
-.v2r--compare.v2r--rail.v2r--cast .v2r-body { grid-template-columns: var(--v2r-rail-w) minmax(0, 1fr); }
-
 @media (prefers-reduced-motion: reduce) {
   .v2r-rail, .v2r-role-hint, .v2r-chip--btn, .v2r-pick, .v2r-p { transition: none; }
 }
@@ -804,7 +803,7 @@ body.is-resizing { cursor: col-resize; user-select: none; }
   .v2r-print-title h2 { margin: 2pt 0; font-size: 18pt; }
   .v2r-print-title-book, .v2r-print-title .num { font-size: 10pt; color: var(--text-dim); }
   .ui-sheet, .ui-sheet-backdrop,
-  .topbar, .tabnav, .v2r-toolbar, .v2r-rail, .v2r-backdrop, .v2r-nav, .v2r-gap,
+  .topbar, .tabnav, .v2r-toolbar, .v2r-cast, .v2r-rail, .v2r-backdrop, .v2r-nav, .v2r-gap,
   .v2r-legend-clear, .v2r-legend-hint, .v2r-legend-caret, .tweaks-fab, #tweaks,
   .v2r-dock, .v2r-sheet, .v2r-sheet-backdrop, .v2r-role-edit, .v2r-legend-conflicts,
   .v2r-role-hint, .v2r-op, .v2r-cons-mark,

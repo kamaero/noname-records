@@ -78,7 +78,7 @@ export function HelpPage() {
           <li><strong>Open <Link to="/recording">Script</Link>.</strong><span>Choose your published script and role. Use Upload take above the text to open <Link to="/takes">Uploads</Link> with the same selection.</span></li>
           <li><strong>Check the book, role and chapter.</strong><span>Your selection determines the script, suggested filename and destination of the upload.</span></li>
           <li><strong>Look for <UiLabel>Take for an assigned role</UiLabel>.</strong><span>If it says Audition, have the role assignment corrected before uploading your main recording.</span></li>
-          <li><strong>Filter your role.</strong><span>Open <UiLabel>Chapter cast</UiLabel> and select your role. Use ↑ ↓ to move between its lines. <UiLabel>My lines</UiLabel> collects them across the entire book.</span></li>
+          <li><strong>Filter your role.</strong><span>Open <UiLabel>Cast</UiLabel> and select your role. Use ↑ ↓ to move between its lines. <UiLabel>My lines</UiLabel> collects them across the entire book.</span></li>
           <li><strong>Adjust pronunciation and colors.</strong><span>Voice actors can edit stress marks and role palettes directly while reading.</span></li>
           <li><strong>Name, check and upload the file.</strong><span>Copy the suggested filename, wait for the saved confirmation, then find your recording in the recent files list.</span></li>
         </ol>
@@ -158,7 +158,7 @@ export function HelpPage() {
         <dl className="help-controls">
           <div><dt><UiLabel>Chapters</UiLabel></dt><dd>Published chapters. Voice actors do not see drafts.</dd></div>
           <div><dt><UiLabel>Prev.</UiLabel> / <UiLabel>Next</UiLabel></dt><dd>Move to adjacent published chapters. The same controls appear below the text.</dd></div>
-          <div><dt><UiLabel>Chapter cast</UiLabel></dt><dd>Roles, actors, line counts, notes and colors. Select a role to show its lines with context. The button then shows <UiLabel>My role: …</UiLabel>.</dd></div>
+          <div><dt><UiLabel>Cast</UiLabel></dt><dd>Roles, actors, line counts, notes and colors. Select a role to show its lines with context. The selected role appears beside the navigation arrows.</dd></div>
           <div><dt><UiLabel>↑</UiLabel> <UiLabel>↓</UiLabel></dt><dd>Move between the selected role's lines. Keyboard arrows work too, unless an input or dialog has focus.</dd></div>
           <div><dt><UiLabel>Show all</UiLabel></dt><dd>Clear the role filter and restore the full chapter.</dd></div>
           <div><dt><UiLabel>My lines</UiLabel></dt><dd>Open your role across the entire book. With several roles, choose one first. If none is assigned to you, use <UiLabel>All lines for role</UiLabel>.</dd></div>
@@ -213,7 +213,7 @@ export function HelpPage() {
 
       <HelpSection id="palette" title="Role palette" lead="Voice actors can adjust how roles look without changing casting, line assignments or rates.">
         <ol className="help-steps">
-          <li><strong>Open <UiLabel>Chapter cast</UiLabel>.</strong><span>It appears beside the text on desktop and as a sheet on a phone.</span></li>
+          <li><strong>Open <UiLabel>Cast</UiLabel>.</strong><span>The button on the right of the header pins or hides the cast on desktop. On a phone it opens a sheet.</span></li>
           <li><strong>Find the role and open its palette menu.</strong><span>This opens <UiLabel>Character palette</UiLabel>.</span></li>
           <li><strong>Adjust colors and typography.</strong><span>Choose background, text color, weight and style; the preview updates immediately.</span></li>
           <li><strong>Review any warning.</strong><span>Similar colors in the same chapter can be hard to distinguish, especially in print. You can still choose to keep them.</span></li>
@@ -263,7 +263,7 @@ export function HelpPage() {
       </HelpSection>
 
       <HelpSection id="mobile" title="Using a phone" lead="Secondary tools are folded away to leave more room for the text.">
-        <ul className="help-list"><li>Open navigation from the top menu. The welcome guide and theme switch are at the bottom.</li><li><UiLabel>Chapters</UiLabel> and <UiLabel>Chapter cast</UiLabel> open as sheets.</li><li>Search, stress, context, font and print tools are under <UiLabel>More</UiLabel>.</li><li>↑ ↓ stays beside the selected role.</li><li>Use stable Wi-Fi for large uploads and keep the browser open until saving is confirmed.</li></ul>
+        <ul className="help-list"><li>Open navigation from the top menu. The welcome guide and theme switch are at the bottom.</li><li><UiLabel>Chapters</UiLabel> and <UiLabel>Cast</UiLabel> open as sheets.</li><li>Search, stress, context, font and print tools are under <UiLabel>More</UiLabel>.</li><li>↑ ↓ stays beside the selected role.</li><li>Use stable Wi-Fi for large uploads and keep the browser open until saving is confirmed.</li></ul>
       </HelpSection>
 
       <HelpSection id="troubleshooting" title="Troubleshooting" lead="Check the current state shown in the interface before repeating an action.">
